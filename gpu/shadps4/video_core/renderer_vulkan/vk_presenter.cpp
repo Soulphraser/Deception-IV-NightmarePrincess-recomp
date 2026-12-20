@@ -373,6 +373,7 @@ Presenter::Presenter(Frontend::WindowSDL& window_, AmdGpu::Liverpool* liverpool_
 
     pp_pass.Create(device, swapchain.GetSurfaceFormat().format);
     rcas_pass.Create(device, instance.GetAllocator(), swapchain.GetSurfaceFormat().format);
+    fxaa_pass.Create(device, instance.GetAllocator());
     DeceptionOverlay::Init(instance, swapchain.GetSurfaceFormat().format, num_images);
     // deception: the window was created hidden. Until the game's first frame, a while later,
     // nothing else draws into it, so it gets the start-up picture as soon as it is shown (cloaked on
@@ -710,9 +711,20 @@ Frame* Presenter::PrepareFrame(const Libraries::VideoOut::BufferAttributeGroup& 
     // the post process pass still sRGB encoded and has to be decoded there instead.
     pp_settings.srgb_input =
         attribute.attrib.pixel_format == Libraries::VideoOut::PixelFormat::A2R10G10B10Srgb;
+    // deception: FXAA (key anti_aliasing) runs over the game's picture at its own size first; the
+    // post process pass then reads its linear float image instead.
+    const auto& display = DeceptionSettings::Get();
+    if (display.anti_aliasing.load(std::memory_order_relaxed) == DeceptionSettings::AntiAliasingFxaa) {
+        image_view = fxaa_pass.Render(cmdbuf, draw_scheduler, image_view, image_size, pp_settings.hdr != 0,
+                                      pp_settings.srgb_input != 0);
+        pp_settings.srgb_input = 0;
+    }
+    // deception: AMD FSR 1 EASU instead of bilinear filtering when the picture is enlarged.
+    pp_settings.easu =
+        display.upscaling.load(std::memory_order_relaxed) == DeceptionSettings::UpscaleFsr1 ? 1 : 0;
     // deception: with sharpening on, the post process pass draws into the RCAS pass's image and
     // RCAS draws that into the frame.
-    if (DeceptionSettings::Get().sharpening.load(std::memory_order_relaxed)) {
+    if (display.sharpening.load(std::memory_order_relaxed)) {
         pp_pass.Render(cmdbuf, image_view, image_size, rcas_pass.Input(cmdbuf, draw_scheduler, *frame),
                        pp_settings);
         rcas_pass.Render(cmdbuf, *frame, HostPasses::RcasPass::DefaultSharpness);
@@ -1062,6 +1074,7 @@ void Presenter::Present(Frame* frame, bool is_reusing_frame, bool is_game_frame)
 
     free_frame();
     if (!is_reusing_frame && is_game_frame) {
+        DeceptionOverlay::NoteGameFrame();
         DebugState.IncFlipFrameNum();
     }
 }

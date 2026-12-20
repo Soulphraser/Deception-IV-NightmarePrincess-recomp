@@ -5,6 +5,14 @@ Each release's section becomes the text of its GitHub release (`tools/release_no
 tagging: a tag without one does not publish. Keep each entry on one line: GitHub shows a line break
 in release text as a break.
 
+## v0.2
+
+- **Early alpha (pre-release):** new graphics options, not yet tested on many PCs. Report problems with your GPU and driver.
+- Upscaling option: AMD FSR 1 EASU instead of bilinear filtering when the 1080p picture is enlarged (`upscaling=fsr1`, Display Settings).
+- Anti-aliasing option: FXAA over the game's picture (`anti_aliasing=fxaa`, Display Settings).
+- Anisotropic filtering option: 2x to 16x for the game's mipmapped textures (`anisotropic_filtering=16`, Display Settings, applies at the next start).
+- FPS counter: frames per second and frame time in the top-left corner (`fps_counter=1`, Display Settings, F3).
+
 ## v0.1
 
 - First release: Deception IV: The Nightmare Princess (PS4, CUSA02859 v1.01) running natively on Windows and Linux.

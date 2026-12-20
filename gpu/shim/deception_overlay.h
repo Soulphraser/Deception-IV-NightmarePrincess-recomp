@@ -46,6 +46,9 @@ void NoteSplashFrame(bool picture);
 /// Whether anything is drawn this frame.
 bool Visible();
 
+/// A new game frame was presented (vk_presenter.cpp): counted for the FPS counter.
+void NoteGameFrame();
+
 /// Any thread: a short message in the lower right corner (a trophy, a saved screenshot).
 void ShowNotice(const std::string& text, int milliseconds = 3000);
 

@@ -86,6 +86,44 @@
       "defaults": { "sharpening": "1" }
     },
     {
+      "id": "upscaling", "label": "Upscaling",
+      "help": "How the 1080p picture is enlarged above 1080p. AMD FSR 1 keeps edges sharper than bilinear.",
+      "choices": [
+        { "label": "Bilinear", "set": { "upscaling": "bilinear" } },
+        { "label": "AMD FSR 1", "set": { "upscaling": "fsr1" } }
+      ],
+      "defaults": { "upscaling": "bilinear" }
+    },
+    {
+      "id": "anti_aliasing", "label": "Anti-aliasing",
+      "help": "FXAA smooths jagged edges (menus and text included).",
+      "choices": [
+        { "label": "Off", "set": { "anti_aliasing": "off" } },
+        { "label": "FXAA", "set": { "anti_aliasing": "fxaa" } }
+      ],
+      "defaults": { "anti_aliasing": "off" }
+    },
+    {
+      "id": "anisotropic_filtering", "label": "Anisotropic filtering",
+      "help": "Keeps textures sharp at an angle. Off keeps the game's own.",
+      "choices": [
+        { "label": "Off", "set": { "anisotropic_filtering": "0" } },
+        { "label": "4x", "set": { "anisotropic_filtering": "4" } },
+        { "label": "8x", "set": { "anisotropic_filtering": "8" } },
+        { "label": "16x", "set": { "anisotropic_filtering": "16" } }
+      ],
+      "defaults": { "anisotropic_filtering": "0" }
+    },
+    {
+      "id": "fps_counter", "label": "FPS counter",
+      "help": "Frames per second in the top-left corner. F3 switches it in the game.",
+      "choices": [
+        { "label": "Off", "set": { "fps_counter": "0" } },
+        { "label": "On", "set": { "fps_counter": "1" } }
+      ],
+      "defaults": { "fps_counter": "0" }
+    },
+    {
       "id": "audio_channels", "label": "Speakers",
       "help": "Automatic follows your sound device.",
       "choices": [

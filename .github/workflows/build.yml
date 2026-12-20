@@ -266,5 +266,5 @@ jobs:
             echo
             echo "Windows: unzip ${WINDOWS}-windows-x64.zip and run deception-setup.exe. Linux: extract ${LINUX}-linux-x64.tar.gz and run deception-setup. You need a decrypted dump of your own copy of Deception IV: The Nightmare Princess (CUSA02859) and its update (1.01); see README.txt."
           } > notes.md
-          gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --title "$GITHUB_REF_NAME" \
+          gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --title "$GITHUB_REF_NAME" --prerelease \
             --notes-file notes.md "out/${WINDOWS}-windows-x64.zip" "out/${LINUX}-linux-x64.tar.gz"

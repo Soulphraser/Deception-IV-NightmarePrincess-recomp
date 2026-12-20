@@ -18,6 +18,7 @@ public:
         float gamma = 1.0f;
         u32 hdr = 0;
         u32 srgb_input = 0;
+        u32 easu = 0; ///< deception: FSR 1 EASU when enlarging (key upscaling)
     };
 
     void Create(vk::Device device, vk::Format surface_format);

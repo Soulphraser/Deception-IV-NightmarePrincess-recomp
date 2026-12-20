@@ -104,7 +104,11 @@ A DLC dump is a folder per add-on, named after its label (the end of its content
   it) and monitor. The fullscreen modes pick their size from the screen, with black bars when the
   screen is not 16:9;
 - VSync, and tearing with VSync off (the least input delay);
-- sharpening (AMD FSR 1 RCAS, on by default), applied at once; **F9** also switches it over the game, to compare.
+- sharpening (AMD FSR 1 RCAS, on by default), applied at once; **F9** also switches it over the game, to compare;
+- upscaling: bilinear (default) or AMD FSR 1 EASU, for screens above 1080p, applied at once;
+- anti-aliasing: off (default) or FXAA, applied at once;
+- anisotropic filtering: the game's own (default), 2x, 4x, 8x or 16x, applied at the next start;
+- FPS counter in the top-left corner; **F3** also switches it.
 
 ### Frame rate
 
@@ -133,6 +137,7 @@ clicks the touchpad. The keyboard works alongside a gamepad:
 | -------------------------------------------- | --------------------------------------------- |
 | **F10**, or hold **Select** or **Start** 2 s | Display Settings                              |
 | **F9**                                       | sharpening on or off                          |
+| **F3**                                       | FPS counter on or off                         |
 | **F4**, or **Select**+**Start**              | asks "Exit Deception?" (No is selected first) |
 | **Alt+F4**                                   | closes the game without confirmation          |
 

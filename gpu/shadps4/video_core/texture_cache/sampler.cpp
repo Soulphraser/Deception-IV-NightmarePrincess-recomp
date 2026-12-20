@@ -6,16 +6,28 @@
 #include "video_core/renderer_vulkan/vk_instance.h"
 #include "video_core/texture_cache/sampler.h"
 
+#include "deception_settings.h"
+
 namespace VideoCore {
 
 Sampler::Sampler(const Vulkan::Instance& instance, const AmdGpu::Sampler& sampler,
                  const AmdGpu::BorderColorBuffer border_color_base, const bool is_depth, float extra_lod_bias) {
     using namespace Vulkan;
+    // deception: anisotropic_filtering (settings.ini, read at start) raises mipmapped, filtered
+    // non-depth samplers to at least that ratio; depth compares and unfiltered or mip-less reads
+    // (render targets, look-up tables) keep the game's own.
+    const int forced_aniso = DeceptionSettings::Get().startup_anisotropy;
+    const bool force_aniso = forced_aniso > 1 && !is_depth &&
+                             sampler.mip_filter.Value() != AmdGpu::MipFilter::None &&
+                             (sampler.xy_min_filter.Value() == AmdGpu::Filter::Bilinear ||
+                              sampler.xy_min_filter.Value() == AmdGpu::Filter::AnisoLinear);
     const bool anisotropy_enable = instance.IsAnisotropicFilteringSupported() &&
-                                   (AmdGpu::IsAnisoFilter(sampler.xy_mag_filter) ||
+                                   (force_aniso || AmdGpu::IsAnisoFilter(sampler.xy_mag_filter) ||
                                     AmdGpu::IsAnisoFilter(sampler.xy_min_filter));
+    const float wanted_aniso =
+        force_aniso ? std::max(sampler.MaxAniso(), float(forced_aniso)) : sampler.MaxAniso();
     const float max_anisotropy =
-        anisotropy_enable ? std::clamp(sampler.MaxAniso(), 1.0f, instance.MaxSamplerAnisotropy()) : 1.0f;
+        anisotropy_enable ? std::clamp(wanted_aniso, 1.0f, instance.MaxSamplerAnisotropy()) : 1.0f;
     auto border_color = LiverpoolToVK::BorderColor(sampler.border_color_type);
     if (border_color == vk::BorderColor::eFloatCustomEXT &&
         !instance.IsCustomBorderColorSupported()) {

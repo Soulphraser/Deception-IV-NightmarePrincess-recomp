@@ -114,7 +114,9 @@ constexpr auto kResolutionSettle = std::chrono::seconds(1);
 // guarded by imgui_mutex.
 std::atomic<bool> exit_open{false};
 int exit_focus = 0;
-enum DisplayRow : int { RowMode, RowResolution, RowMonitor, RowVsync, RowSharpen, RowCount };
+enum DisplayRow : int {
+    RowMode, RowResolution, RowMonitor, RowVsync, RowSharpen, RowUpscale, RowAntiAliasing, RowAnisotropy, RowFps, RowCount
+};
 // The pages' fonts (InitImGui): headings, and rows and sentences.
 ImFont* title_font = nullptr;
 ImFont* text_font = nullptr;
@@ -358,6 +360,23 @@ void ChangeDisplayRow(int row, int delta) {
         break;
     }
     case RowSharpen: s.sharpening = !s.sharpening; break;
+    case RowUpscale:
+        s.upscaling = (s.upscaling + delta + DeceptionSettings::UpscalingCount) % DeceptionSettings::UpscalingCount;
+        break;
+    case RowAntiAliasing:
+        s.anti_aliasing =
+            (s.anti_aliasing + delta + DeceptionSettings::AntiAliasingCount) % DeceptionSettings::AntiAliasingCount;
+        break;
+    case RowAnisotropy: { // the game's, 2x, 4x, 8x, 16x; used from the next start
+        constexpr int n = DeceptionSettings::AnisotropyLevelCount;
+        int at = 0;
+        for (int i = 0; i < n; ++i) {
+            if (DeceptionSettings::AnisotropyLevels[i] == s.anisotropy) at = i;
+        }
+        s.anisotropy = DeceptionSettings::AnisotropyLevels[(at + delta + n) % n];
+        break;
+    }
+    case RowFps: s.fps_counter = !s.fps_counter; break;
     default: return;
     }
     display_dirty = true;
@@ -416,6 +435,25 @@ DisplayRowText DisplayRowAt(int row) {
         return {"Sharpening", s.sharpening ? "On" : "Off",
                 "AMD FSR 1 RCAS sharpening of the picture at the window's size: crisper edges and detail, "
                 "without halos. Costs well under a millisecond a frame. Applies at once; F9 switches it over the game."};
+    case RowUpscale:
+        return {"Upscaling", s.upscaling == DeceptionSettings::UpscaleFsr1 ? "AMD FSR 1" : "Bilinear",
+                "How the game's 1080p picture is enlarged to a bigger window or screen. AMD FSR 1 keeps edges "
+                "clean and sharp instead of soft. Only changes anything above 1080p. Applies at once."};
+    case RowAntiAliasing:
+        return {"Anti-aliasing", s.anti_aliasing == DeceptionSettings::AntiAliasingFxaa ? "FXAA" : "Off",
+                "FXAA smooths jagged edges on the game's picture before it is scaled, menus and text "
+                "included. Costs well under a millisecond a frame. Applies at once."};
+    case RowAnisotropy: {
+        const int level = s.anisotropy;
+        std::string help = "Keeps textures on floors and walls sharp when seen at an angle. Off keeps the "
+                           "game's own. Applies the next time the game starts.";
+        if (level != s.startup_anisotropy) help += " Restart the game to see this change.";
+        return {"Anisotropic filtering", level ? std::to_string(level) + "x" : "Off (game's)", help};
+    }
+    case RowFps:
+        return {"FPS counter", s.fps_counter ? "On" : "Off",
+                "Shows the game's frames per second and frame time in the top-left corner. F3 also "
+                "switches it."};
     default: return {"", "", ""};
     }
 }
@@ -826,6 +864,32 @@ void CornerNote(const char* id, float& bottom, float alpha, Body&& body) {
     ImGui::End();
 }
 
+// The game's frames (NoteGameFrame), counted over half-second windows for the FPS counter.
+std::atomic<u32> fps_frames{0};
+s64 fps_window_start = 0; ///< imgui_mutex held, as the two below
+float fps_value = 0.0f, fps_frame_ms = 0.0f;
+
+// imgui_mutex held: the FPS counter in the top-left corner.
+void FpsCounter() {
+    const s64 now = NowMs();
+    if (!fps_window_start) fps_window_start = now;
+    if (const s64 elapsed = now - fps_window_start; elapsed >= 500) {
+        const u32 frames = fps_frames.exchange(0, std::memory_order_relaxed);
+        fps_value = float(frames) * 1000.0f / float(elapsed);
+        fps_frame_ms = frames ? float(elapsed) / float(frames) : 0.0f;
+        fps_window_start = now;
+    }
+    const ImGuiViewport* viewport = ImGui::GetMainViewport();
+    const float pad = 12.0f * base_scale;
+    ImGui::SetNextWindowPos(ImVec2(viewport->WorkPos.x + pad, viewport->WorkPos.y + pad), ImGuiCond_Always);
+    ImGui::SetNextWindowBgAlpha(0.45f);
+    ImGui::Begin("##fps_counter", nullptr,
+                 ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoInputs |
+                     ImGuiWindowFlags_NoNav | ImGuiWindowFlags_NoFocusOnAppearing);
+    ImGui::Text("%.0f FPS  %.1f ms", fps_value, fps_frame_ms);
+    ImGui::End();
+}
+
 void Notice(float& bottom) {
     std::string text;
     {
@@ -1061,6 +1125,9 @@ void DrawWindows() {
     if (choice_active) {
         ChoiceBox();
     }
+    if (DeceptionSettings::Get().fps_counter.load(std::memory_order_relaxed) && !loading) {
+        FpsCounter();
+    }
     if (display_open && !choice_active) {
         DisplaySettingsBox();
     } else if (exit_open && !choice_active) {
@@ -1144,6 +1211,13 @@ bool HandleEvent(const SDL_Event& event) {
         auto& s = DeceptionSettings::Get();
         s.sharpening = !s.sharpening;
         ShowNotice(s.sharpening ? "Sharpening: On" : "Sharpening: Off", 1500);
+        DeceptionSettings::SaveDisplay();
+        return true;
+    }
+    // F3 shows or hides the FPS counter (saved at once).
+    if (event.type == SDL_EVENT_KEY_DOWN && event.key.key == SDLK_F3 && !event.key.repeat && !text_entry_active) {
+        auto& s = DeceptionSettings::Get();
+        s.fps_counter = !s.fps_counter;
         DeceptionSettings::SaveDisplay();
         return true;
     }
@@ -1243,7 +1317,11 @@ bool Visible() {
     const int splash = splash_state;
     return initialized && (splash == SplashShown || splash == SplashFading || loading ||background_total || PrefetchActive() || CompileNoteActive() ||
                            text_entry_active || choice_active || choice_retiring || NoticeActive() || display_open ||
-                           exit_open);
+                           exit_open || DeceptionSettings::Get().fps_counter.load(std::memory_order_relaxed));
+}
+
+void NoteGameFrame() {
+    fps_frames.fetch_add(1, std::memory_order_relaxed);
 }
 
 bool CapturesInput() {

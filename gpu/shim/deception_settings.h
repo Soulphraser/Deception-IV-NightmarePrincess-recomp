@@ -99,6 +99,21 @@ inline std::pair<int, int> NearestHeight(const std::vector<std::pair<int, int>>&
     return best;
 }
 
+/// How the game's 1080p picture is scaled to a larger window (key upscaling, DECEPTION_UPSCALING):
+/// bilinear filtering (the default, as before) or AMD FSR 1 EASU, an edge-adaptive upscaler.
+enum Upscaling : int { UpscaleBilinear, UpscaleFsr1, UpscalingCount };
+inline constexpr std::string_view UpscalingKeys[UpscalingCount] = {"bilinear", "fsr1"};
+
+/// Post-process anti-aliasing of the game's picture before it is scaled (key anti_aliasing,
+/// DECEPTION_ANTI_ALIASING): none (the default) or FXAA 3.11 quality.
+enum AntiAliasing : int { AntiAliasingOff, AntiAliasingFxaa, AntiAliasingCount };
+inline constexpr std::string_view AntiAliasingKeys[AntiAliasingCount] = {"off", "fxaa"};
+
+/// Anisotropic filtering levels (key anisotropic_filtering, DECEPTION_ANISOTROPIC_FILTERING):
+/// 0 keeps the game's own, else the least ratio for its filtered textures.
+inline constexpr int AnisotropyLevels[] = {0, 2, 4, 8, 16};
+inline constexpr int AnisotropyLevelCount = 5;
+
 struct Values {
     /// DeceptionGraphics::DisplayMode (key display_mode: windowed, borderless, fullscreen);
     /// borderless by default, so the picture is scaled to the desktop resolution.
@@ -135,6 +150,16 @@ struct Values {
     /// FSR 1 RCAS sharpening of the picture as the window shows it (key sharpening,
     /// DECEPTION_SHARPENING; on by default): the presenter reads it at each frame.
     std::atomic<bool> sharpening{true};
+    /// Upscaling (key upscaling): read by the presenter at each frame.
+    std::atomic<int> upscaling{UpscaleBilinear};
+    /// AntiAliasing (key anti_aliasing): read by the presenter at each frame.
+    std::atomic<int> anti_aliasing{AntiAliasingOff};
+    /// Anisotropic filtering (key anisotropic_filtering): 0 the game's, else 2-16. Samplers are made
+    /// once and cached, so the renderer uses startup_anisotropy; a change applies after a restart.
+    std::atomic<int> anisotropy{0};
+    int startup_anisotropy = 0;
+    /// FPS counter in the top-left corner (key fps_counter, DECEPTION_FPS_COUNTER; off by default).
+    std::atomic<bool> fps_counter{false};
     /// HDR output (key hdr, DECEPTION_HDR; off by default): the game is told the display takes
     /// BT.2020 PQ and switches its own output to HDR. Read once, before the game starts.
     bool startup_hdr = false;
@@ -151,7 +176,7 @@ Values& Get();
 void Load();
 
 /// Writes the display keys (display_mode, monitor, aspect_ratio, window, vsync, tearing,
-/// sharpening, hdr) into Path() in place: their lines are replaced, missing ones
+/// sharpening, upscaling, anti_aliasing, anisotropic_filtering, hdr) into Path() in place: their lines are replaced, missing ones
 /// appended, the rest kept (from the default file until Path() exists).
 void SaveDisplay();
 

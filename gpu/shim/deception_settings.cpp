@@ -61,6 +61,26 @@ void Set(Values& v, const std::string& key, const std::string& value) {
         v.skip_intro = Truthy(value);
     } else if (key == "sharpening") {
         v.sharpening = Truthy(value);
+    } else if (key == "upscaling") {
+        v.upscaling = UpscaleBilinear;
+        for (int u = 0; u < UpscalingCount; ++u) {
+            if (value == UpscalingKeys[u]) v.upscaling = u;
+        }
+        if (value == "fsr" || value == "easu") v.upscaling = UpscaleFsr1;
+    } else if (key == "anti_aliasing") {
+        v.anti_aliasing = AntiAliasingOff;
+        for (int a = 0; a < AntiAliasingCount; ++a) {
+            if (value == AntiAliasingKeys[a]) v.anti_aliasing = a;
+        }
+    } else if (key == "anisotropic_filtering") {
+        // The nearest listed level at or below the value; "off" and anything below 2 is the game's.
+        int level = 0;
+        for (const int l : AnisotropyLevels) {
+            if (i >= l) level = l;
+        }
+        v.anisotropy = level;
+    } else if (key == "fps_counter") {
+        v.fps_counter = Truthy(value);
     } else if (key == "hdr") {
         v.startup_hdr = v.hdr = Truthy(value);
     } else if (key == "frame_rate") {
@@ -86,6 +106,10 @@ std::vector<std::pair<std::string, std::string>> DisplayKeys() {
         {"vsync", v.vsync ? "1" : "0"},
         {"tearing", v.tearing ? "1" : "0"},
         {"sharpening", v.sharpening ? "1" : "0"},
+        {"upscaling", std::string(UpscalingKeys[std::clamp(v.upscaling.load(), 0, UpscalingCount - 1)])},
+        {"anti_aliasing", std::string(AntiAliasingKeys[std::clamp(v.anti_aliasing.load(), 0, AntiAliasingCount - 1)])},
+        {"anisotropic_filtering", std::to_string(v.anisotropy.load())},
+        {"fps_counter", v.fps_counter ? "1" : "0"},
         {"hdr", v.hdr ? "1" : "0"},
     };
 }
@@ -199,6 +223,10 @@ void Load() {
         {"DECEPTION_SKIP_INTRO", "skip_intro"},
         {"DECEPTION_HDR", "hdr"},
         {"DECEPTION_SHARPENING", "sharpening"},
+        {"DECEPTION_UPSCALING", "upscaling"},
+        {"DECEPTION_ANTI_ALIASING", "anti_aliasing"},
+        {"DECEPTION_ANISOTROPIC_FILTERING", "anisotropic_filtering"},
+        {"DECEPTION_FPS_COUNTER", "fps_counter"},
     };
     for (const auto& [env, key] : env_keys) {
         if (const char* value = std::getenv(env); value && value[0]) {
@@ -206,6 +234,7 @@ void Load() {
         }
     }
     v.startup_monitor = v.monitor;
+    v.startup_anisotropy = v.anisotropy;
     std::scoped_lock lock{save_mutex};
     saved_keys = DisplayKeys();
     CopyToSaveFolder();

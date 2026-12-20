@@ -86,7 +86,8 @@ Run deception-setup.exe again to change the game or save folder. After unpacking
 over this folder, run it once more: it keeps your folders and settings.
 
 In the game: F10, or Select (Share/View) or Start held for two seconds, opens the display settings
-(window, resolution, VSync, sharpening); F4, or Select and Start together, asks to close the game.
+(window, resolution, VSync, sharpening, upscaling,
+anti-aliasing, anisotropic filtering, FPS counter); F4, or Select and Start together, asks to close the game.
 
 settings.ini (made by the setup) holds the window, audio and control options; one in your save
 folder is read instead, and the display settings save there. If the game stops, the reason is in
@@ -114,7 +115,8 @@ Run deception-setup again to change the game or save folder. After unpacking a n
 over this folder, run it once more: it keeps your folders and settings.
 
 In the game: F10, or Select (Share/View) or Start held for two seconds, opens the display settings
-(window, resolution, VSync, sharpening); F4, or Select and Start together, asks to close the game.
+(window, resolution, VSync, sharpening, upscaling,
+anti-aliasing, anisotropic filtering, FPS counter); F4, or Select and Start together, asks to close the game.
 
 settings.ini (made by the setup) holds the window, audio and control options; one in your save
 folder is read instead, and the display settings save there. If the game stops, the reason is in
