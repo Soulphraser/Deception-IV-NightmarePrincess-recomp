@@ -218,6 +218,9 @@ jobs:
   linux-smoke:
     needs: linux
     runs-on: ubuntu-24.04
+    # Soulphraser fork: archlinux:latest is a rolling image whose package setup can break on its
+    # own; its result is reported but does not hold back the release.
+    continue-on-error: ${{ matrix.image == 'archlinux:latest' }}
     strategy:
       fail-fast: false
       matrix:
