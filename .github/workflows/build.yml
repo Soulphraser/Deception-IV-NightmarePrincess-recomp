@@ -10,6 +10,9 @@ on:
   push:
     # vN.N only (v0.1, v1.2): other tags do not build.
     tags: ['v[0-9]+.[0-9]+']
+    # Soulphraser fork: a push to main publishes the newest CHANGELOG.md version as a pre-release
+    # (this fork's pushes cannot carry tags; the release creates the tag itself).
+    branches: [main]
   pull_request:
   workflow_dispatch:
 
@@ -25,7 +28,7 @@ env:
 jobs:
   # vN.N tags: the tag's section of CHANGELOG.md, checked at once rather than after the builds.
   notes:
-    if: startsWith(github.ref, 'refs/tags/v')
+    if: startsWith(github.ref, 'refs/tags/v') || github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
@@ -35,7 +38,10 @@ jobs:
             tools/release_notes.py
           sparse-checkout-cone-mode: false
       - name: Release notes
-        run: python3 tools/release_notes.py "$GITHUB_REF_NAME"
+        run: |
+          TAG="$GITHUB_REF_NAME"
+          [[ "$GITHUB_REF_TYPE" == tag ]] || TAG=$(grep -m1 -oE '^## v[0-9]+\.[0-9]+' CHANGELOG.md | cut -c4-)
+          python3 tools/release_notes.py "$TAG"
 
   windows:
     runs-on: windows-latest
@@ -232,7 +238,7 @@ jobs:
 
   # vN.N tags: the release, with what players download and nothing else (no symbols or debug builds).
   publish:
-    if: startsWith(github.ref, 'refs/tags/v')
+    if: startsWith(github.ref, 'refs/tags/v') || github.ref == 'refs/heads/main'
     needs: [notes, windows, linux, linux-smoke]
     runs-on: ubuntu-24.04
     permissions:
@@ -259,12 +265,15 @@ jobs:
           LINUX: ${{ needs.linux.outputs.release }}
         # The tag's CHANGELOG.md section, then how to install.
         run: |
+          TAG="$GITHUB_REF_NAME"
+          [[ "$GITHUB_REF_TYPE" == tag ]] || TAG=$(grep -m1 -oE '^## v[0-9]+\.[0-9]+' CHANGELOG.md | cut -c4-)
           {
-            python3 tools/release_notes.py "$GITHUB_REF_NAME"
+            python3 tools/release_notes.py "$TAG"
             echo
             echo "## Install"
             echo
             echo "Windows: unzip ${WINDOWS}-windows-x64.zip and run deception-setup.exe. Linux: extract ${LINUX}-linux-x64.tar.gz and run deception-setup. You need a decrypted dump of your own copy of Deception IV: The Nightmare Princess (CUSA02859) and its update (1.01); see README.txt."
           } > notes.md
-          gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --title "$GITHUB_REF_NAME" --prerelease \
+          gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --title "$TAG (early alpha)" --prerelease \
+            --target "$GITHUB_SHA" \
             --notes-file notes.md "out/${WINDOWS}-windows-x64.zip" "out/${LINUX}-linux-x64.tar.gz"
