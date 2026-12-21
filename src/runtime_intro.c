@@ -109,3 +109,55 @@ int runtime_intro_cross(void) {
     finish("title menu reached");
     return 0;
 }
+
+/* The title menu's UPLOAD DATA and DOWNLOAD DATA (PSN cross-save) open the Display Settings page
+ * instead: offline they only ask "connect to PlayStation Network?" and then report being offline.
+ * The menu is the game's own (labels in its textures), so the runner watches for what those
+ * entries do first: an online check (sceNetCtlRegisterCallback, then NP state, then
+ * sceNetCtlUnregisterCallback). On the title menu, that check opens Display Settings; once the
+ * page is closed and the check is over, one Circle answers the game's question with "no", back to
+ * the title menu. The title menu is the last game UI opened from LANG_JP/UI/Title (a dialog
+ * window over it keeps it); any other screen's UI ends it, so online checks elsewhere stay as they
+ * were. */
+static _Atomic int on_title, redirect, check_done;
+static _Atomic uint64_t redirect_since, closed_since;
+enum { ANSWER_AFTER_US=400000 };
+
+/* runtime_file.c: the game opened `guest` (a game file). */
+void runtime_intro_file_opened(const char *guest) {
+    const char *ui=strstr(guest,"/UI/");
+    if (!ui || !strstr(guest,".swf")) return;
+    ui+=4;
+    static const char *const over_title[]={"Title/","CommonWindow/","CommonBigWindow/","CommonBlackOut/",
+                                           "CommonCaption/","Resident/","Saving/","Announce/"};
+    size_t i=0;
+    while (i<sizeof(over_title)/sizeof(*over_title) && strncmp(ui,over_title[i],strlen(over_title[i]))) ++i;
+    if (i==0) { if (!atomic_exchange(&on_title,1)) puts("Title menu: shown (UPLOAD DATA and DOWNLOAD DATA open Display Settings)"); }
+    else if (i==sizeof(over_title)/sizeof(*over_title) && atomic_exchange(&on_title,0)) puts("Title menu: left");
+}
+/* runtime_services.c: sceNetCtlRegisterCallback, the start of the game's online check. */
+void runtime_intro_online_check(void) {
+    if (!atomic_load(&on_title) || atomic_load(&redirect)) return;
+    atomic_store(&check_done,0);
+    atomic_store(&closed_since,0);
+    atomic_store(&redirect_since,now_us());
+    atomic_store(&redirect,1);
+    if (!deception_display_settings_is_open()) deception_display_settings_open();
+    puts("Title menu: UPLOAD/DOWNLOAD DATA chosen; Display Settings opened in its place");
+}
+/* runtime_services.c: sceNetCtlUnregisterCallback, the end of the check. */
+void runtime_intro_online_done(void) { atomic_store(&check_done,1); }
+/* runtime_pad.c, at each pad read: 1 while Circle should be held (the "no" to the game's question). */
+int runtime_intro_circle(void) {
+    if (!atomic_load(&redirect)) return 0;
+    const uint64_t now=now_us();
+    if (now-atomic_load(&redirect_since)>120000000ull) { atomic_store(&redirect,0); return 0; } /* 2 min: give up */
+    if (deception_display_settings_is_open() || !atomic_load(&check_done)) { atomic_store(&closed_since,0); return 0; }
+    uint64_t closed=atomic_load(&closed_since);
+    if (!closed) { atomic_store(&closed_since,now); return 0; }
+    if (now-closed<ANSWER_AFTER_US) return 0;
+    if (now-closed<ANSWER_AFTER_US+TAP_US) return 1;
+    atomic_store(&redirect,0);
+    puts("Title menu: Display Settings closed; the game's PSN question answered no");
+    return 0;
+}

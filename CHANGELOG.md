@@ -5,6 +5,12 @@ Each release's section becomes the text of its GitHub release (`tools/release_no
 tagging: a tag without one does not publish. Keep each entry on one line: GitHub shows a line break
 in release text as a break.
 
+## v0.2.7
+
+- **Early beta (pre-release).**
+- The title menu's UPLOAD DATA and DOWNLOAD DATA (PSN cross-save, which cannot work offline) now open the Display Settings page instead. Close it (Circle or Esc) and you are back on the title menu: the game's "connect to PlayStation Network?" question is answered no for you. The two entries keep their names, which are drawn into the game's own textures. Online checks anywhere else are left as they were.
+- The log notes when the title menu is shown and left, and when one of the two entries is redirected.
+
 ## v0.2.6
 
 - **Early beta (pre-release).**

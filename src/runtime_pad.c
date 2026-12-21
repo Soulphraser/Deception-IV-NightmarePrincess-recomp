@@ -446,6 +446,7 @@ static void replay_sample(PadData *d) {
 /* settings.ini skip_intro: Cross taps that confirm the autosave notice (src/runtime_intro.c). */
 static void title_press(PadData *d) {
     if (runtime_intro_cross()) d->buttons|=BTN_CROSS;
+    if (runtime_intro_circle()) d->buttons|=BTN_CIRCLE;
 }
 
 /* After a dialog closes, buttons still held (the Cross that accepted a name) stay hidden until

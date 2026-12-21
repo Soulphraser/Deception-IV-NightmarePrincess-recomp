@@ -121,6 +121,11 @@ int runtime_kernel_neo_mode(void);
 void runtime_intro_start(const char *app0);
 void runtime_intro_archive_read(const char *guest_path, uint64_t offset, uint64_t size);
 int runtime_intro_cross(void);
+/* The title menu's UPLOAD/DOWNLOAD DATA open Display Settings (runtime_intro.c). */
+void runtime_intro_file_opened(const char *guest);
+void runtime_intro_online_check(void);
+void runtime_intro_online_done(void);
+int runtime_intro_circle(void);
 uintptr_t runtime_file_resolve(const char *name);
 uintptr_t runtime_services_resolve(const char *name);
 /* Offline networking (POSIX sockets, libSceHttp extras), PSN libraries and their dialogs, and

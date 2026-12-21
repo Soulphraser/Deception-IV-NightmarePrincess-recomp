@@ -368,6 +368,7 @@ static int64_t do_open(const char *guest,int flags,int mode) {
     snprintf(files[fd].path,sizeof(files[fd].path),"%s",guest);
     ++opens;
     pthread_mutex_unlock(&lock);
+    if (game_path(guest)) runtime_intro_file_opened(guest);
     if (file_trace_level()==2 && game_path(guest)) printf("File trace: open(%s) -> fd %d (%s), %lld bytes\n",guest,fd,path,(long long)s.st_size);
     if (file_trace() && !game_path(guest)) {
         char frames[2048];
