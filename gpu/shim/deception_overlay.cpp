@@ -759,11 +759,46 @@ void Medal(ImDrawList* dl, ImVec2 c, float r, int grade, bool lit, float px) {
     dl->AddRectFilled(ImVec2(c.x - s * 0.5f, c.y + s * 0.65f), ImVec2(c.x + s * 0.5f, c.y + s * 0.85f), ink);
 }
 
+// A player's own unlock sound: trophy_sound.wav in the save folder (beside settings.ini), played for
+// every trophy in place of the chime. Nothing is shipped: the release has only the chime. Loaded
+// once; true when it played.
+bool PlayCustomTrophySound() {
+    static bool tried = false;
+    static Uint8* wav = nullptr;
+    static Uint32 wav_size = 0;
+    static SDL_AudioStream* stream = nullptr;
+    if (!tried) {
+        tried = true;
+        std::string path = "trophy_sound.wav";
+        if (const char* config = std::getenv("DECEPTION_CONFIG"); config && config[0]) {
+            std::string dir = config;
+            const size_t slash = dir.find_last_of("/\\");
+            path = (slash == std::string::npos ? std::string() : dir.substr(0, slash + 1)) + "trophy_sound.wav";
+        }
+        SDL_AudioSpec spec{};
+        if (!SDL_LoadWAV(path.c_str(), &spec, &wav, &wav_size)) return false; // none: the chime plays
+        if (!SDL_WasInit(SDL_INIT_AUDIO) && !SDL_InitSubSystem(SDL_INIT_AUDIO)) return false;
+        stream = SDL_OpenAudioDeviceStream(SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK, &spec, nullptr, nullptr);
+        if (!stream) {
+            std::printf("Overlay: %s not played: %s\n", path.c_str(), SDL_GetError());
+            return false;
+        }
+        SDL_ResumeAudioStreamDevice(stream);
+        std::printf("Overlay: trophy sound from %s\n", path.c_str());
+    }
+    if (!stream) return false;
+    SDL_ClearAudioStream(stream);
+    SDL_PutAudioStreamData(stream, wav, int(wav_size));
+    return true;
+}
+
 // The unlock chime (settings.ini trophy_sound, on by default): an original soft bell made here, not
 // Sony's sound. Two rising notes, three for the platinum, each a sine with a quiet octave and a
-// decaying tail, on its own SDL audio stream beside the game's.
+// decaying tail, on its own SDL audio stream beside the game's. A trophy_sound.wav in the save
+// folder plays instead (PlayCustomTrophySound).
 void PlayTrophyChime(int grade) {
     if (!DeceptionSettings::Get().trophy_sound.load(std::memory_order_relaxed)) return;
+    if (PlayCustomTrophySound()) return;
     static SDL_AudioStream* stream = nullptr;
     constexpr int rate = 48000;
     if (!stream) {

@@ -102,7 +102,7 @@ The main menu's **Software Manual** opens the game's online manual (KOEI TECMO's
 
 ## Trophies
 
-The game's 35 trophies unlock as on a PS4: a card in the upper right corner shows each one with its grade (with a soft chime; `trophy_sound=0` turns it off), and the unlocks are kept in your save folder (`trophies.dat`). **F2** (or **Trophies** at the bottom of the Display Settings page, for a gamepad) opens the Trophies page: every trophy, what it takes to get it, which you have and your progress by grade. A `trophy_names.txt` in the save folder (`ID=Name | Description` lines) replaces the built-in texts.
+The game's 35 trophies unlock as on a PS4: a card in the upper right corner shows each one with its grade (with a soft chime; `trophy_sound=0` turns it off, and a `trophy_sound.wav` of your own in the save folder plays instead), and the unlocks are kept in your save folder (`trophies.dat`). **F2** (or **Trophies** at the bottom of the Display Settings page, for a gamepad) opens the Trophies page: every trophy, what it takes to get it, which you have and your progress by grade. A `trophy_names.txt` in the save folder (`ID=Name | Description` lines) replaces the built-in texts.
 
 ## Bringing over a PS4, PS3 or PS Vita save
 

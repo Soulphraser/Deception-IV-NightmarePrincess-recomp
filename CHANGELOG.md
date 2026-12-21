@@ -10,7 +10,7 @@ in release text as a break.
 - **Early alpha (pre-release).**
 - Fixed: Software Manual on the main menu froze the game. It now opens the game's online manual (KOEI TECMO's) in your web browser, with a Software Manual page over the game; Circle or Esc returns you to the main menu.
 - Trophies: each grade has its own colour (platinum, gold, silver, bronze) on the Trophies page and the unlock card, locked trophies included.
-- Trophy sound: a soft chime with each unlock card (an original sound, not the PS4's). Off with `trophy_sound=0` or on the Display Settings page.
+- Trophy sound: a soft chime with each unlock card (an original sound, not the PS4's). Off with `trophy_sound=0` or on the Display Settings page; a `trophy_sound.wav` of your own in the save folder plays instead.
 - The Display Settings rows shrink to fit when the page would run past the screen.
 
 ## v0.2.3
