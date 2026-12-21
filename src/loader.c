@@ -975,7 +975,6 @@ int main(int argc, char **argv) {
                         : (uintptr_t)image + relocs[i].value;
         if (relocs[i].kind) {
             uintptr_t resolved = runtime_resolve(names[relocs[i].value], relocs[i].kind == 2);
-            if (resolved) value = resolved + relocs[i].addend;
             if (resolved && relocs[i].kind == 1 && !relocs[i].addend && first_stubs && !strstr(names[relocs[i].value], "#libc")) {
                 const uint64_t index = relocs[i].value;
                 unsigned char *t = first_stubs + index * FIRST_STUB;
@@ -985,6 +984,7 @@ int main(int argc, char **argv) {
                 }
                 value = (uintptr_t)(t + 8);
             }
+            else if (resolved) value = resolved + relocs[i].addend;
             else if (native_libc && bindings[relocs[i].value]) {
                 uint64_t address=bindings[relocs[i].value];
                 if (binding_kinds[relocs[i].value]!=relocs[i].kind || !mapped(segments,ns,address,relocs[i].addend+1)) fail("native export kind/range mismatch");
