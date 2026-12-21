@@ -8,6 +8,7 @@ static char user_dir[256];
 const char *runtime_file_user_dir(void) { return user_dir; }
 int runtime_file_mount(const char *guest, const char *host) { (void)guest; (void)host; return 0; }
 void runtime_file_unmount(const char *point) { (void)point; }
+void runtime_guest_backtrace(char *out, size_t size, int max) { (void)max; if (size) out[0]=0; }
 uintptr_t runtime_lookup(const RuntimeExport *table, size_t count, const char *nid) { (void)table; (void)count; (void)nid; return 0; }
 
 /* Sets a file's or folder's modification time. Windows: SetFileTime, exact; the CRT's utime

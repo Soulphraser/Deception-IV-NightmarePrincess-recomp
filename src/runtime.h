@@ -170,4 +170,7 @@ int runtime_savedata_param(int32_t user, const char *dir, void *param);
 int runtime_savedata_icon(int32_t user, const char *dir, char *out, size_t size);
 int64_t runtime_savedata_mtime(int32_t user, const char *dir);
 void runtime_thread_attach_host(const char *name);
+/* The first calls of each online check, logged (runtime_services.c). */
+void runtime_online_trace(const char *what);
+
 #endif

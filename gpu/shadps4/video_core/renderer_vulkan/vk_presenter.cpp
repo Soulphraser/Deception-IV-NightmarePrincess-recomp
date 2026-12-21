@@ -717,6 +717,11 @@ Frame* Presenter::PrepareFrame(const Libraries::VideoOut::BufferAttributeGroup& 
     if (display.anti_aliasing.load(std::memory_order_relaxed) == DeceptionSettings::AntiAliasingFxaa) {
         image_view = fxaa_pass.Render(cmdbuf, draw_scheduler, image_view, image_size, pp_settings.hdr != 0,
                                       pp_settings.srgb_input != 0);
+        static bool fxaa_logged = false;
+        if (!fxaa_logged) {
+            fxaa_logged = true;
+            std::printf("Presenter: FXAA over the game's %ux%u picture\n", image_size.width, image_size.height);
+        }
         pp_settings.srgb_input = 0;
     }
     // deception: AMD FSR 1 EASU instead of bilinear filtering when the picture is enlarged.

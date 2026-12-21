@@ -468,7 +468,7 @@ DisplayRowText DisplayRowAt(int row) {
     case RowAntiAliasing:
         return {"Anti-aliasing", s.anti_aliasing == DeceptionSettings::AntiAliasingFxaa ? "FXAA" : "Off",
                 "FXAA smooths jagged edges on the game's picture before it is scaled, menus and text "
-                "included. Costs well under a millisecond a frame. Applies at once."};
+                "included. Applies at once; F8 switches it over the game, to compare."};
     case RowAnisotropy: {
         const int level = s.anisotropy;
         std::string help = "Keeps textures on floors and walls sharp when seen at an angle. Off keeps the "
@@ -1616,6 +1616,15 @@ bool HandleEvent(const SDL_Event& event) {
         s.sharpening = !s.sharpening;
         ShowNotice(s.sharpening ? "Sharpening: On" : "Sharpening: Off", 1500);
         DeceptionSettings::SaveDisplay();
+        return true;
+    }
+    // F8 turns FXAA on or off over the game itself, to compare (saved at once), as F9 does sharpening.
+    if (event.type == SDL_EVENT_KEY_DOWN && event.key.key == SDLK_F8 && !event.key.repeat && !text_entry_active) {
+        auto& s = DeceptionSettings::Get();
+        s.anti_aliasing = s.anti_aliasing == DeceptionSettings::AntiAliasingFxaa ? DeceptionSettings::AntiAliasingOff
+                                                                                 : DeceptionSettings::AntiAliasingFxaa;
+        DeceptionSettings::SaveDisplay();
+        ShowNotice(s.anti_aliasing == DeceptionSettings::AntiAliasingFxaa ? "Anti-aliasing: FXAA" : "Anti-aliasing: Off", 1500);
         return true;
     }
     // F2 opens the Trophies page.

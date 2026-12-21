@@ -17,6 +17,7 @@
 #include <assert.h>
 
 int32_t *runtime_errno(void) { static int32_t value; return &value; }
+void runtime_online_trace(const char *what) { (void)what; }
 /* Descriptor 3 is an open file; nothing else is open. */
 int64_t runtime_file_fstat(int fd, void *guest_stat) { (void)guest_stat; return fd==3 ? 0 : -9; }
 uintptr_t runtime_lookup(const RuntimeExport *table, size_t count, const char *nid) { (void)table; (void)count; (void)nid; return 0; }

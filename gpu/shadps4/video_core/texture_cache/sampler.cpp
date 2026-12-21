@@ -2,6 +2,8 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
 #include <algorithm>
+#include <atomic>
+#include <cstdio>
 #include "video_core/renderer_vulkan/liverpool_to_vk.h"
 #include "video_core/renderer_vulkan/vk_instance.h"
 #include "video_core/texture_cache/sampler.h"
@@ -28,6 +30,16 @@ Sampler::Sampler(const Vulkan::Instance& instance, const AmdGpu::Sampler& sample
         force_aniso ? std::max(sampler.MaxAniso(), float(forced_aniso)) : sampler.MaxAniso();
     const float max_anisotropy =
         anisotropy_enable ? std::clamp(wanted_aniso, 1.0f, instance.MaxSamplerAnisotropy()) : 1.0f;
+    // deception: the first samplers in the log, to see what the setting changes (the game's own
+    // filters and ratio, and what is used).
+    if (forced_aniso > 1) {
+        static std::atomic<int> logged{0};
+        if (logged.fetch_add(1) < 24)
+            std::printf("Renderer: sampler min %d mag %d mip %d depth %d, game's anisotropy %.0fx -> %.0fx%s\n",
+                        int(sampler.xy_min_filter.Value()), int(sampler.xy_mag_filter.Value()),
+                        int(sampler.mip_filter.Value()), int(is_depth), sampler.MaxAniso(), max_anisotropy,
+                        force_aniso ? " (forced)" : "");
+    }
     auto border_color = LiverpoolToVK::BorderColor(sampler.border_color_type);
     if (border_color == vk::BorderColor::eFloatCustomEXT &&
         !instance.IsCustomBorderColorSupported()) {

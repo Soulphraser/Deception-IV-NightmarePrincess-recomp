@@ -151,6 +151,7 @@ clicks the touchpad. The keyboard works alongside a gamepad:
 | -------------------------------------------- | --------------------------------------------- |
 | **F10**, or hold **Select** or **Start** 2 s | Display Settings                              |
 | **F9**                                       | sharpening on or off                          |
+| **F8**                                       | anti-aliasing (FXAA) on or off                |
 | **F3**                                       | FPS counter on or off                         |
 | **F2**                                       | Trophies page                                 |
 | **F4**, or **Select**+**Start**              | asks "Exit Deception?" (No is selected first) |

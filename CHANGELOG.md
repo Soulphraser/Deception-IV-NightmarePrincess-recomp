@@ -5,6 +5,13 @@ Each release's section becomes the text of its GitHub release (`tools/release_no
 tagging: a tag without one does not publish. Keep each entry on one line: GitHub shows a line break
 in release text as a break.
 
+## v0.2.5
+
+- **Early beta.** First full (non-pre-release) release; expect rough edges.
+- New: **F8** switches anti-aliasing (FXAA) on or off over the game, with a notice, to compare (as F9 does sharpening). The setting is saved.
+- The log now says when FXAA runs and lists the first textures' filtering with anisotropic filtering on (the game's own ratio and the one used), to check that both apply. Anisotropic filtering still takes effect at the next start.
+- The log now names what the title menu's UPLOAD DATA and DOWNLOAD DATA do (the PSN checks they make and the code that reads the save), the groundwork for turning them into a Settings entry in the next release.
+
 ## v0.2.4
 
 - **Early alpha (pre-release).**

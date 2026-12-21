@@ -142,7 +142,25 @@ static ABI int32_t net_sock_info(int32_t s,void *info,int32_t n,int32_t flags) {
     if (s>=0) { net_errno=9; return NET_EBADF; }
     return 0;
 }
-static ABI int32_t netctl_state(int32_t *state) { if (!state) return NET_CTL_INVALID_ADDR; *state=0; return 0; }
+/* The first calls of each online check go to the log ("Runtime: online: <what>", at most 4 each,
+ * with the time since start), to see which the game makes for which menu (its title menu's UPLOAD
+ * DATA and DOWNLOAD DATA among them). */
+void runtime_online_trace(const char *what) {
+    static struct { const char *what; int count; } seen[48];
+    static pthread_mutex_t lock=PTHREAD_MUTEX_INITIALIZER;
+    static struct timespec start;
+    struct timespec now; clock_gettime(CLOCK_MONOTONIC,&now);
+    pthread_mutex_lock(&lock);
+    if (!start.tv_sec && !start.tv_nsec) start=now;
+    int i=0;
+    while (i<48 && seen[i].what && strcmp(seen[i].what,what)) i++;
+    if (i<48 && !seen[i].what) seen[i].what=what;
+    const int count=i<48 ? ++seen[i].count : 99;
+    pthread_mutex_unlock(&lock);
+    if (count<=4)
+        printf("Runtime: online: %s (%.1f s)\n",what,(double)(now.tv_sec-start.tv_sec)+(now.tv_nsec-start.tv_nsec)/1e9);
+}
+static ABI int32_t netctl_state(int32_t *state) { runtime_online_trace("sceNetCtlGetState"); if (!state) return NET_CTL_INVALID_ADDR; *state=0; return 0; }
 static ABI int32_t netctl_info(int code,void *info) { (void)code; (void)info; return NET_CTL_NOT_CONNECTED; }
 static ABI int32_t netctl_register(void *cb,void *arg,int32_t *cid) { (void)cb; (void)arg; if (!cid) return NET_CTL_INVALID_ADDR; *cid=new_id(); return 0; }
 static ABI int32_t netctl_check(void) { return 0; }
@@ -160,11 +178,12 @@ static ABI int32_t http_object(void) { return new_id(); }
 
 /* ---- NP (PSN): signed out ---- */
 static ABI int32_t np_state(int32_t user,int32_t *state) {
+    runtime_online_trace("sceNpGetState");
     if (!state) return NP_INVALID_ARGUMENT;
     (void)user; *state=1; /* SIGNED_OUT */
     return 0;
 }
-static ABI int32_t np_signed_out(void) { return NP_SIGNED_OUT; }
+static ABI int32_t np_signed_out(void) { runtime_online_trace("sceNpGetNpId/OnlineId/AccountCountry (signed out)"); return NP_SIGNED_OUT; }
 static ABI int32_t np_register(void *cb,void *arg) { (void)cb; (void)arg; return new_id(); }
 static ABI int32_t np_request(const void *param) { (void)param; return new_id(); }
 /* NpManager requests (shadPS4 np_manager.cpp): ids 0x20000001 up, at most 32 live. A call that
@@ -204,6 +223,7 @@ static int32_t np_complete(int32_t id,int32_t result) {
     return r;
 }
 static ABI int32_t np_create_async(const uint64_t *param) {
+    runtime_online_trace("sceNpCreateAsyncRequest");
     if (!param) return NP_INVALID_ARGUMENT;
     if (param[0]!=24) return NP_INVALID_SIZE; /* size, cpu_affinity_mask, thread_priority */
     return np_create(1);
@@ -234,6 +254,7 @@ static ABI int32_t np_poll_request(int32_t id,int32_t *result) {
 }
 /* sceNpCheckNpAvailabilityA(request, user), sceNpGetParentalControlInfoA(request, user, age, info). */
 static ABI int32_t np_availability(int32_t id,int32_t user) {
+    runtime_online_trace("sceNpCheckNpAvailabilityA");
     return user==-1 ? NP_INVALID_ARGUMENT : np_complete(id,NP_SIGNED_OUT);
 }
 static ABI int32_t np_parental(int32_t id,int32_t user,int8_t *age,void *info) {
@@ -245,6 +266,7 @@ static ABI int32_t np_parental(int32_t id,int32_t user,int8_t *age,void *info) {
 #define NP_ACCOUNT_ID 0x5253474E00000001ull /* "RSGN" */
 #define NP_USER_NOT_FOUND ((int32_t)0x80550007)
 static ABI int32_t np_account_id(int32_t user,uint64_t *account) {
+    runtime_online_trace("sceNpGetAccountIdA");
     if (!account || user==-1) return NP_INVALID_ARGUMENT;
     if (user!=USER_ID) { *account=0; return NP_USER_NOT_FOUND; }
     *account=NP_ACCOUNT_ID; return 0;

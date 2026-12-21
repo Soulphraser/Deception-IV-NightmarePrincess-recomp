@@ -26,7 +26,7 @@
 static _Atomic int32_t next_object=1;
 static int32_t new_object(void) { return atomic_fetch_add(&next_object,1); }
 static ABI int32_t ok(void) { return 0; }
-static ABI int32_t signed_out(void) { return NP_SIGNED_OUT; }
+static ABI int32_t signed_out(void) { runtime_online_trace("an NpTus/NpTss/NpScore/WebApi call (signed out)"); return NP_SIGNED_OUT; }
 
 /* ---- NpTus / NpTss (shadPS4 np_tus.cpp) ----
  * sceNpTusCreateNpTitleCtxA(label, user) and sceNpTssCreateNpTitleCtxA need the user's NpId:
