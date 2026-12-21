@@ -127,10 +127,14 @@ std::vector<int> trophy_cards;         ///< ids of unlock cards still to show, t
 std::atomic<s64> trophy_card_since{0}; ///< when the first card appeared (0: not yet)
 constexpr s64 kTrophyCardMs = 6000;
 std::atomic<bool> trophies_open{false};
+// The Software Manual page (sceWebBrowserDialogOpenForPredeterminedContent): the manual is open in
+// the web browser; the game waits until the player backs out. manual_url guarded by imgui_mutex.
+std::atomic<bool> manual_open{false};
+std::string manual_url;
 int trophy_focus = 0; ///< imgui_mutex held
 enum DisplayRow : int {
     RowMode, RowResolution, RowMonitor, RowVsync, RowSharpen, RowUpscale, RowAntiAliasing, RowAnisotropy, RowFps,
-    RowTrophies, RowCount
+    RowTrophySound, RowTrophies, RowCount
 };
 // The pages' fonts (InitImGui): headings, and rows and sentences.
 ImFont* title_font = nullptr;
@@ -392,6 +396,7 @@ void ChangeDisplayRow(int row, int delta) {
         break;
     }
     case RowFps: s.fps_counter = !s.fps_counter; break;
+    case RowTrophySound: s.trophy_sound = !s.trophy_sound; break;
     case RowTrophies: // Right, Enter or Cross opens the Trophies page over this one
         if (delta > 0) {
             trophy_focus = 0;
@@ -471,6 +476,9 @@ DisplayRowText DisplayRowAt(int row) {
         if (level != s.startup_anisotropy) help += " Restart the game to see this change.";
         return {"Anisotropic filtering", level ? std::to_string(level) + "x" : "Off (game's)", help};
     }
+    case RowTrophySound:
+        return {"Trophy sound", s.trophy_sound ? "On" : "Off",
+                "A soft chime when a trophy unlocks, with its card in the upper right corner."};
     case RowTrophies: {
         int got = 0, total = 0;
         {
@@ -669,8 +677,11 @@ void DisplaySettingsBox() {
     const ImVec2 o = viewport->Pos, size = viewport->Size;
     dl->AddRectFilled(o, ImVec2(o.x + size.x, o.y + size.y), PageInk::Shade);
 
-    const float row_h = 58.0f * px, gap = 10.0f * px, pad = 56.0f * px, title_size = 50.0f * px;
+    const float gap = 10.0f * px, pad = 56.0f * px, title_size = 50.0f * px;
     const float head = title_size + 46.0f * px;
+    // Rows of 58 px, smaller when they would not all fit above the help and buttons.
+    const float room = size.y - 190.0f * px - 80.0f * px - pad * 2.0f - head - float(RowCount - 1) * gap;
+    const float row_h = std::clamp(room / float(RowCount), 40.0f * px, 58.0f * px);
     const float panel_w = std::min(size.x - 80.0f * px, 1120.0f * px);
     const float panel_h = pad * 2.0f + head + float(RowCount) * row_h + float(RowCount - 1) * gap;
     const float x0 = o.x + (size.x - panel_w) * 0.5f, x1 = x0 + panel_w;
@@ -683,7 +694,7 @@ void DisplaySettingsBox() {
              PageInk::Title);
     Rule(dl, x0 + panel_w * 0.22f, x1 - panel_w * 0.22f, top + pad + title_size + 6.0f * px, px);
 
-    const float label = 30.0f * px, value = 30.0f * px, inset = 64.0f * px;
+    const float label = std::min(30.0f * px, row_h * 0.55f), value = label, inset = 64.0f * px;
     const float bx0 = x0 + pad + 30.0f * px, bx1 = x1 - pad - 30.0f * px;
     float y = top + pad + head;
     std::string help;
@@ -717,10 +728,10 @@ void DisplaySettingsBox() {
 // frame, NO chosen first, and the buttons at the bottom.
 // --- Trophies ---
 
-// A grade's colour in the overlay's linear values (sRGB platinum #bcd8f0, gold #f0c048, silver
-// #c8ccd4, bronze #c87a44); a locked trophy's medal is dark.
+// A grade's colour in the overlay's linear values (sRGB platinum #a8dcff icy blue, gold #ffd23c,
+// silver #dfe3ea, bronze #c4672c copper): far apart so the grade reads at a glance, locked or not.
 ImU32 GradeInk(int grade, int alpha = 255) {
-    static const int srgb[4][3] = {{0xbc, 0xd8, 0xf0}, {0xf0, 0xc0, 0x48}, {0xc8, 0xcc, 0xd4}, {0xc8, 0x7a, 0x44}};
+    static const int srgb[4][3] = {{0xa8, 0xdc, 0xff}, {0xff, 0xd2, 0x3c}, {0xdf, 0xe3, 0xea}, {0xc4, 0x67, 0x2c}};
     const int* c = srgb[std::clamp(grade, 0, 3)];
     auto lin = [](int v) { return int(std::pow(v / 255.0f, 2.2f) * 255.0f + 0.5f); };
     return IM_COL32(lin(c[0]), lin(c[1]), lin(c[2]), alpha);
@@ -730,11 +741,13 @@ const char* GradeName(int grade) {
     return names[std::clamp(grade, 0, 3)];
 }
 
-// A trophy cup on a disc: the grade's colour when unlocked, a dark outline when not.
+// A trophy cup on a disc in the grade's colour: full when unlocked, faded (with a thinner ring) when
+// not, so the grade shows either way.
 void Medal(ImDrawList* dl, ImVec2 c, float r, int grade, bool lit, float px) {
-    const ImU32 ink = lit ? GradeInk(grade) : IM_COL32(0x10, 0x09, 0x04, 0xff), line = std::max(1.0f, 2.0f * px);
+    const ImU32 ink = GradeInk(grade, lit ? 255 : 0x48), line = std::max(1.0f, (lit ? 3.0f : 2.0f) * px);
     dl->AddCircleFilled(c, r, PageInk::IconFill, 32);
-    dl->AddCircle(c, r, lit ? ink : PageInk::GoldDim, 32, line);
+    if (lit) dl->AddCircleFilled(c, r * 0.92f, GradeInk(grade, 0x30), 32);
+    dl->AddCircle(c, r, GradeInk(grade, lit ? 255 : 0x90), 32, line);
     const float s = r * 0.5f;
     // The cup: a bowl, two handles, the stem and the foot.
     dl->PathArcTo(ImVec2(c.x, c.y - s * 0.55f), s * 0.8f, 0.0f, IM_PI, 16);
@@ -746,6 +759,42 @@ void Medal(ImDrawList* dl, ImVec2 c, float r, int grade, bool lit, float px) {
     dl->AddRectFilled(ImVec2(c.x - s * 0.5f, c.y + s * 0.65f), ImVec2(c.x + s * 0.5f, c.y + s * 0.85f), ink);
 }
 
+// The unlock chime (settings.ini trophy_sound, on by default): an original soft bell made here, not
+// Sony's sound. Two rising notes, three for the platinum, each a sine with a quiet octave and a
+// decaying tail, on its own SDL audio stream beside the game's.
+void PlayTrophyChime(int grade) {
+    if (!DeceptionSettings::Get().trophy_sound.load(std::memory_order_relaxed)) return;
+    static SDL_AudioStream* stream = nullptr;
+    constexpr int rate = 48000;
+    if (!stream) {
+        if (!SDL_WasInit(SDL_INIT_AUDIO) && !SDL_InitSubSystem(SDL_INIT_AUDIO)) return;
+        const SDL_AudioSpec spec{SDL_AUDIO_F32, 2, rate};
+        stream = SDL_OpenAudioDeviceStream(SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK, &spec, nullptr, nullptr);
+        if (!stream) {
+            std::printf("Overlay: no trophy sound: %s\n", SDL_GetError());
+            return;
+        }
+        SDL_ResumeAudioStreamDevice(stream);
+    }
+    // Notes (Hz) and when each starts (s): B5, E6 (platinum: B5, E6, G#6).
+    const float notes[3] = {987.77f, 1318.51f, 1661.22f}, starts[3] = {0.0f, 0.11f, 0.22f};
+    const int count = grade == 0 ? 3 : 2;
+    const float length = starts[count - 1] + 1.1f;
+    std::vector<float> pcm(size_t(length * rate) * 2, 0.0f);
+    for (int n = 0; n < count; ++n) {
+        const size_t first = size_t(starts[n] * rate);
+        for (size_t i = first; i * 2 + 1 < pcm.size(); ++i) {
+            const float t = float(i - first) / rate;
+            const float attack = std::min(1.0f, t / 0.006f), decay = std::exp(-t * 4.5f);
+            const float w = 2.0f * 3.14159265f * notes[n] * t;
+            const float v = 0.16f * attack * decay * (std::sin(w) + 0.25f * std::sin(2.0f * w) * std::exp(-t * 8.0f));
+            pcm[i * 2] += v;
+            pcm[i * 2 + 1] += v;
+        }
+    }
+    SDL_PutAudioStreamData(stream, pcm.data(), int(pcm.size() * sizeof(float)));
+}
+
 // The unlock card in the upper right corner, as the PS4's: the medal, "TROPHY UNLOCKED" with the
 // grade, the trophy's name and what earned it. Cards queue; each stays kTrophyCardMs.
 void TrophyCard() {
@@ -755,11 +804,17 @@ void TrophyCard() {
         if (trophy_cards.empty()) return;
         s64 since = trophy_card_since.load();
         const s64 now = NowMs();
-        if (!since) trophy_card_since = since = now;
+        if (!since) {
+            trophy_card_since = since = now;
+            const int id = trophy_cards.front();
+            PlayTrophyChime(id >= 0 && size_t(id) < trophies.size() ? trophies[size_t(id)].grade : 3);
+        }
         if (now - since >= kTrophyCardMs) {
             trophy_cards.erase(trophy_cards.begin());
             trophy_card_since = trophy_cards.empty() ? 0 : now;
             if (trophy_cards.empty()) return;
+            const int next = trophy_cards.front();
+            PlayTrophyChime(next >= 0 && size_t(next) < trophies.size() ? trophies[size_t(next)].grade : 3);
         }
         const int id = trophy_cards.front();
         if (id >= 0 && size_t(id) < trophies.size()) t = trophies[size_t(id)];
@@ -877,11 +932,11 @@ void TrophyListBox() {
             PageText(dl, text_font, ns, ImVec2(tx, y + 14.0f * px), name.c_str(), ink);
             PageText(dl, text_font, ds, ImVec2(tx, y + 50.0f * px), t.detail.c_str(), t.unlocked ? PageInk::Help : PageInk::TextDim);
             const char* state = t.unlocked ? "Unlocked" : "Locked";
-            const ImU32 state_ink = t.unlocked ? GradeInk(t.grade) : PageInk::TextDim;
+            const ImU32 state_ink = t.unlocked ? PageInk::Text : PageInk::TextDim;
             PageText(dl, text_font, ds, ImVec2(b.x - 40.0f * px - TextWidth(text_font, ds, state), y + 18.0f * px), state, state_ink);
-            const char* grade = GradeName(t.grade);
-            PageText(dl, text_font, ds * 0.9f, ImVec2(b.x - 40.0f * px - TextWidth(text_font, ds * 0.9f, grade), y + 50.0f * px), grade,
-                     PageInk::TextDim);
+            const std::string grade = Upper(GradeName(t.grade));
+            PageText(dl, text_font, ds * 0.9f, ImVec2(b.x - 40.0f * px - TextWidth(text_font, ds * 0.9f, grade.c_str()), y + 50.0f * px),
+                     grade.c_str(), GradeInk(t.grade, t.unlocked ? 255 : 0xb0));
             if (focus) help = t.title;
         }
         dl->PopClipRect();
@@ -896,6 +951,41 @@ void TrophyListBox() {
     }
     const Hint hints[2] = {{Button::UpDown, "Scroll"}, {Button::Circle, "Back"}};
     PageFooter(dl, o, size, px, help, hints, 2, "Keyboard: arrow keys, Page Up/Down, Esc or F2");
+    ImGui::End();
+    ImGui::PopStyleVar();
+}
+
+// The Software Manual page: over the dimmed game, a gold-framed panel saying the manual is open in
+// the web browser, its address, and the buttons: Cross opens it again, Circle returns to the game.
+void ManualBox() {
+    const ImGuiViewport* viewport = ImGui::GetMainViewport();
+    const float px = viewport->Size.y / 1080.0f;
+    ImGui::SetNextWindowPos(viewport->Pos, ImGuiCond_Always);
+    ImGui::SetNextWindowSize(viewport->Size, ImGuiCond_Always);
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize, 0.0f);
+    ImGui::Begin("##manual", nullptr,
+                 ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoBackground | ImGuiWindowFlags_NoInputs |
+                     ImGuiWindowFlags_NoNav | ImGuiWindowFlags_NoFocusOnAppearing);
+    ImDrawList* dl = ImGui::GetWindowDrawList();
+    const ImVec2 o = viewport->Pos, size = viewport->Size;
+    dl->AddRectFilled(o, ImVec2(o.x + size.x, o.y + size.y), PageInk::Shade);
+    const float panel_w = std::min(size.x - 80.0f * px, 1100.0f * px), panel_h = 420.0f * px;
+    const float x0 = o.x + (size.x - panel_w) * 0.5f, top = o.y + (size.y - 190.0f * px - panel_h) * 0.5f;
+    GoldPanel(dl, ImVec2(x0, top), ImVec2(x0 + panel_w, top + panel_h), px);
+    const float title_size = 50.0f * px;
+    const char* title = "SOFTWARE MANUAL";
+    PageText(dl, title_font, title_size, ImVec2(o.x + (size.x - TextWidth(title_font, title_size, title)) * 0.5f, top + 46.0f * px),
+             title, PageInk::Title);
+    Rule(dl, x0 + panel_w * 0.22f, x0 + panel_w * 0.78f, top + 46.0f * px + title_size + 8.0f * px, px);
+    auto centred = [&](const char* text, float y, float text_size, ImU32 ink) {
+        PageText(dl, text_font, text_size, ImVec2(o.x + (size.x - TextWidth(text_font, text_size, text)) * 0.5f, y), text, ink);
+    };
+    centred("The game's manual is open in your web browser.", top + 160.0f * px, 32.0f * px, PageInk::Text);
+    centred("Switch to it to read (Alt+Tab), then come back here.", top + 210.0f * px, 28.0f * px, PageInk::Help);
+    centred(manual_url.c_str(), top + 290.0f * px, 24.0f * px, PageInk::TextDim);
+    const Hint hints[2] = {{Button::Cross, "Open again"}, {Button::Circle, "Back to the game"}};
+    PageFooter(dl, o, size, px, "KOEI TECMO's online manual for Deception IV: The Nightmare Princess.", hints, 2,
+               "Keyboard: Enter, Esc");
     ImGui::End();
     ImGui::PopStyleVar();
 }
@@ -980,6 +1070,28 @@ bool HandleExitEvent(const SDL_Event& event) {
             quit.type = SDL_EVENT_QUIT; // the window thread ends the process as when the window is closed
             SDL_PushEvent(&quit);
         }
+    }
+    return true;
+}
+
+// The Software Manual page takes every key and button: Cross or Enter opens the manual again,
+// Circle, Esc or Backspace returns to the game (its dialog then reports finished).
+bool HandleManualEvent(const SDL_Event& event) {
+    bool again = false, back = false;
+    if (event.type == SDL_EVENT_KEY_DOWN && !event.key.repeat) {
+        const SDL_Keycode key = event.key.key;
+        again = key == SDLK_RETURN || key == SDLK_KP_ENTER || key == SDLK_SPACE;
+        back = key == SDLK_ESCAPE || key == SDLK_BACKSPACE;
+    } else if (event.type == SDL_EVENT_GAMEPAD_BUTTON_DOWN) {
+        again = event.gbutton.button == SDL_GAMEPAD_BUTTON_SOUTH;
+        back = event.gbutton.button == SDL_GAMEPAD_BUTTON_EAST || event.gbutton.button == SDL_GAMEPAD_BUTTON_START;
+    } else {
+        return event.type == SDL_EVENT_KEY_UP || event.type == SDL_EVENT_GAMEPAD_BUTTON_UP;
+    }
+    if (again && !SDL_OpenURL(manual_url.c_str())) std::printf("Overlay: could not open %s: %s\n", manual_url.c_str(), SDL_GetError());
+    if (back) {
+        std::puts("Overlay: Software Manual closed");
+        manual_open = false;
     }
     return true;
 }
@@ -1375,7 +1487,9 @@ void DrawWindows() {
     if (DeceptionSettings::Get().fps_counter.load(std::memory_order_relaxed) && !loading) {
         FpsCounter();
     }
-    if (trophies_open && !choice_active) {
+    if (manual_open && !choice_active) {
+        ManualBox();
+    } else if (trophies_open && !choice_active) {
         TrophyListBox();
     } else if (display_open && !choice_active) {
         DisplaySettingsBox();
@@ -1437,6 +1551,9 @@ bool HandleEvent(const SDL_Event& event) {
     }
     if (choice_active) {
         return HandleChoiceEvent(event);
+    }
+    if (manual_open) {
+        return HandleManualEvent(event);
     }
     if (trophies_open) {
         return HandleTrophyEvent(event);
@@ -1580,12 +1697,30 @@ bool Visible() {
     const int splash = splash_state;
     return initialized && (splash == SplashShown || splash == SplashFading || loading ||background_total || PrefetchActive() || CompileNoteActive() ||
                            text_entry_active || choice_active || choice_retiring || NoticeActive() || display_open ||
-                           exit_open || trophies_open || TrophyCardActive() ||
+                           exit_open || trophies_open || manual_open || TrophyCardActive() ||
                            DeceptionSettings::Get().fps_counter.load(std::memory_order_relaxed));
 }
 
 void NoteGameFrame() {
     fps_frames.fetch_add(1, std::memory_order_relaxed);
+}
+
+void OpenManual(const std::string& url) {
+    {
+        std::scoped_lock lock{imgui_mutex};
+        manual_url = url;
+        manual_open = true;
+    }
+    std::printf("Overlay: Software Manual: opening %s in the web browser\n", url.c_str());
+    if (!SDL_OpenURL(url.c_str())) std::printf("Overlay: could not open the browser: %s\n", SDL_GetError());
+}
+
+bool ManualOpen() {
+    return manual_open;
+}
+
+void CloseManual() {
+    manual_open = false;
 }
 
 void SetTrophy(int id, int grade, const std::string& title, const std::string& detail, bool unlocked) {
@@ -1616,7 +1751,7 @@ void QueueTrophyCard(int id, const std::string& title, const std::string& detail
 }
 
 bool CapturesInput() {
-    return text_entry_active || choice_active || display_open || exit_open || trophies_open;
+    return text_entry_active || choice_active || display_open || exit_open || trophies_open || manual_open;
 }
 
 void BeginChoice(const std::string& title, const std::vector<std::string>& items,

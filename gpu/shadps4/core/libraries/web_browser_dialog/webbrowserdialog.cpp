@@ -6,6 +6,7 @@
 #include "core/libraries/libs.h"
 #include "core/libraries/web_browser_dialog/webbrowserdialog.h"
 #include "magic_enum/magic_enum.hpp"
+#include "deception_overlay.h"
 
 namespace Libraries::WebBrowserDialog {
 
@@ -16,6 +17,7 @@ Libraries::CommonDialog::Error PS4_SYSV_ABI sceWebBrowserDialogClose() {
     if (g_status != Libraries::CommonDialog::Status::RUNNING) {
         return Libraries::CommonDialog::Error::NOT_RUNNING;
     }
+    DeceptionOverlay::CloseManual(); // deception: the game closes the dialog itself
     LOG_INFO(Lib_NpProfileDialog, "TODO: close npprofile ui dialog"); // TODO close Ui dialog
     return Libraries::CommonDialog::Error::OK;
 }
@@ -67,8 +69,22 @@ Libraries::CommonDialog::Error PS4_SYSV_ABI sceWebBrowserDialogOpen() {
     return Libraries::CommonDialog::Error::OK;
 }
 
-s32 PS4_SYSV_ABI sceWebBrowserDialogOpenForPredeterminedContent() {
-    LOG_ERROR(Lib_WebBrowserDialog, "(STUBBED) called");
+// deception: the game's Software Manual button (main menu). The PS4 shows its online manual in a
+// browser dialog; here the manual opens in the player's web browser and the Software Manual page
+// waits over the game until the player backs out (Circle, Esc), as the PS4's dialog would. Until
+// then the dialog is RUNNING, so the game keeps waiting on it, as on a PS4. (Before, this stub never
+// left INITIALIZED and the game waited for good: the menu froze.) The manual is KOEI TECMO's, the
+// address the game itself carries (koeitecmoamerica.com/manual/deception4nightmareprincess/en/).
+s32 PS4_SYSV_ABI sceWebBrowserDialogOpenForPredeterminedContent(const void* param) {
+    (void)param;
+    if (g_status != Libraries::CommonDialog::Status::INITIALIZED &&
+        g_status != Libraries::CommonDialog::Status::FINISHED) {
+        LOG_INFO(Lib_WebBrowserDialog, "called without initialize");
+        return s32(Libraries::CommonDialog::Error::INVALID_STATE);
+    }
+    LOG_INFO(Lib_WebBrowserDialog, "Software Manual: opening the online manual");
+    DeceptionOverlay::OpenManual("https://www.koeitecmoamerica.com/manual/deception4nightmareprincess/en/");
+    g_status = Libraries::CommonDialog::Status::RUNNING;
     return ORBIS_OK;
 }
 
@@ -101,9 +117,9 @@ Libraries::CommonDialog::Error PS4_SYSV_ABI sceWebBrowserDialogTerminate() {
 
 Libraries::CommonDialog::Status PS4_SYSV_ABI sceWebBrowserDialogUpdateStatus() {
     LOG_TRACE(Lib_WebBrowserDialog, "called status={}", magic_enum::enum_name(g_status));
-    if (g_status == Libraries::CommonDialog::Status::RUNNING) {
-        g_status = Libraries::CommonDialog::Status::FINISHED; // TODO removed it when implementing
-                                                              // real dialog
+    // deception: running while the Software Manual page is open (the player has not backed out).
+    if (g_status == Libraries::CommonDialog::Status::RUNNING && !DeceptionOverlay::ManualOpen()) {
+        g_status = Libraries::CommonDialog::Status::FINISHED;
     }
     return g_status;
 }

@@ -46,6 +46,11 @@ void NoteSplashFrame(bool picture);
 /// Whether anything is drawn this frame.
 bool Visible();
 
+/// The game's Software Manual (sceWebBrowserDialogOpenForPredeterminedContent): opens `url` in the web
+/// browser and shows the Software Manual page until the player backs out (ManualOpen() false then).
+void OpenManual(const std::string& url);
+bool ManualOpen();
+void CloseManual();
 /// A trophy of the game for the Trophies page (F2): grade 0 platinum, 1 gold, 2 silver, 3 bronze.
 void SetTrophy(int id, int grade, const std::string& title, const std::string& detail, bool unlocked);
 /// Any thread: a trophy was unlocked; its card shows in the upper right corner.

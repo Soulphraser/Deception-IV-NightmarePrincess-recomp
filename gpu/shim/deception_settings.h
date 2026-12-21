@@ -160,6 +160,8 @@ struct Values {
     int startup_anisotropy = 0;
     /// FPS counter in the top-left corner (key fps_counter, DECEPTION_FPS_COUNTER; off by default).
     std::atomic<bool> fps_counter{false};
+    /// The chime with a trophy's unlock card (key trophy_sound, DECEPTION_TROPHY_SOUND; on by default).
+    std::atomic<bool> trophy_sound{true};
     /// HDR output (key hdr, DECEPTION_HDR; off by default): the game is told the display takes
     /// BT.2020 PQ and switches its own output to HDR. Read once, before the game starts.
     bool startup_hdr = false;
