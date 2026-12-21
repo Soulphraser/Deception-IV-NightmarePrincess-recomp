@@ -6,8 +6,9 @@
  *      and flips every second vblank, so the vblank runs at FAST_HZ (about 1.5 s for the logos).
  *   2. The autosave notice ("This game saves data automatically...") waits for Cross: still fast,
  *      Cross is tapped until the title screen loads.
- *   3. "Press ANY button" gets one Cross, TITLE_TAP_US after its data loads, and the vblank goes
- *      back to normal: the title menu opens with nothing chosen.
+ *   3. The vblank goes back to normal as soon as the title screen's data loads (so the title and
+ *      anything opened over it, such as the Display Settings page, run at 30 FPS), and "Press
+ *      ANY button" gets one Cross TITLE_TAP_US later: the title menu opens with nothing chosen.
  *
  * The screens are recognised by the archive entries the game reads: COMMON_WINDOW_G1T (the
  * notice's window) and TITLEMENU_G1T in FILE_PS4/archive00.lnk. Each is found by name in the
@@ -22,9 +23,10 @@
 #include <time.h>
 #include "gpu/deception_gpu.h"
 
-/* "Press ANY button" ignores input while its screen builds up: a tap 1.5 s after its data loads
- * was lost, 2.5 s was taken. One tap only, so a late one cannot also choose a menu entry. */
-enum { FAST_HZ=600, GIVE_UP_US=20000000, TITLE_TAP_US=3000000, TAP_US=100000 };
+/* "Press ANY button" ignores input while its screen builds up: with the fast vblank a tap 1.5 s
+ * after its data loads was lost and 2.5 s was taken. The screen now builds up at the normal rate,
+ * so the tap waits longer. One tap only, so a late one cannot also choose a menu entry. */
+enum { FAST_HZ=600, GIVE_UP_US=20000000, TITLE_TAP_US=6000000, TAP_US=100000 };
 enum { PHASE_OFF, PHASE_LOGOS, PHASE_NOTICE, PHASE_TITLE, PHASE_DONE };
 static _Atomic int phase=PHASE_OFF;
 static _Atomic uint64_t phase_since;
@@ -87,7 +89,10 @@ void runtime_intro_archive_read(const char *guest_path, uint64_t offset, uint64_
     const int p=atomic_load(&phase);
     if ((p!=PHASE_LOGOS && p!=PHASE_NOTICE) || strcmp(guest_path,"/app0/FILE_PS4/archive00.lnk")) return;
     if (p==PHASE_LOGOS && reads(window_offset,offset,size)) enter(PHASE_NOTICE,"logos done; confirming the autosave notice");
-    else if (reads(title_offset,offset,size)) enter(PHASE_TITLE,"title screen reached; opening the title menu");
+    else if (reads(title_offset,offset,size)) {
+        deception_set_vblank_boost(0); /* the title screen at its own speed (30 FPS) */
+        enter(PHASE_TITLE,"title screen reached; opening the title menu");
+    }
 }
 
 /* runtime_pad.c, at each pad read: 1 while Cross should be held. */

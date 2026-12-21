@@ -5,6 +5,11 @@ Each release's section becomes the text of its GitHub release (`tools/release_no
 tagging: a tag without one does not publish. Keep each entry on one line: GitHub shows a line break
 in release text as a break.
 
+## v0.2.1
+
+- **Early alpha (pre-release).**
+- The game no longer runs too fast on the title screen: the intro skip's fast start now ends as soon as the title screen loads, so the title screen and the Display Settings page opened over it run at 30 FPS. "Press ANY button" is pressed for you a little later.
+
 ## v0.2
 
 - **Early alpha (pre-release):** new graphics options, not yet tested on many PCs. Report problems with your GPU and driver.

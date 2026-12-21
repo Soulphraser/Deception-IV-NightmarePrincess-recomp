@@ -114,6 +114,8 @@ A DLC dump is a folder per add-on, named after its label (the end of its content
 
 The game runs at 30 FPS, as on PS4. Its logic advances one step per frame, so it cannot be unlocked: the engine has a dormant 60 FPS mode, but with it everything moves at double speed. No other cap is offered for the same reason.
 
+For smoother motion, driver frame generation works with the game (it is Vulkan) and leaves its speed alone: AMD Fluid Motion Frames in AMD Software, NVIDIA Smooth Motion in the NVIDIA app (RTX 40 and 50), or Lossless Scaling (any GPU, 2x, 3x and more). They add a little input delay.
+
 ## Controls
 
 The game sees one DualShock 4. Any gamepad works, mapped by button position: on an Xbox pad A B X Y
