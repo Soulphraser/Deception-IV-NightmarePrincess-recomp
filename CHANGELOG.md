@@ -5,6 +5,14 @@ Each release's section becomes the text of its GitHub release (`tools/release_no
 tagging: a tag without one does not publish. Keep each entry on one line: GitHub shows a line break
 in release text as a break.
 
+## v0.2.3
+
+- **Early alpha (pre-release).**
+- Fixed: the game could close with code 20 ("game initialization is incomplete", upstream issue #6) when it called a PS4 system function the port lacked. The seven it still imported are now in: the message and error dialogs' status (sceMsgDialogGetStatus, sceErrorDialogGetStatus), the PSN invitation dialog, sceNpTssCreateNpTitleCtx, sceNetGetpeername and sceNpMatching2AbortContextStart, each answering as offline.
+- Trophies: the 35 trophies now have their names, requirements and grades (the game's own texts are encrypted), and an unlock shows a card with its grade in the upper right corner.
+- New Trophies page (F2, or Trophies on the Display Settings page): every trophy, what it takes to get it, which you have, and your progress by grade.
+- Releases are named after their version (deception-pc-v0.2.3-windows-x64.zip).
+
 ## v0.2.2
 
 - **Early alpha (pre-release).**

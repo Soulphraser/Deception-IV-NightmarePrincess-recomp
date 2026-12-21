@@ -32,6 +32,12 @@ void deception_gpu_toast_trophy(int id, const char *title, const char *detail, c
     if (detail) snprintf(last_toast_detail, sizeof(last_toast_detail), "%s", detail);
     else last_toast_detail[0] = 0;
 }
+static int set_trophy_calls, set_trophy_last_grade=-1;
+void deception_gpu_set_trophy(int id, int grade, const char *title, const char *detail, int unlocked) {
+    (void)title; (void)detail; (void)unlocked;
+    ++set_trophy_calls;
+    if (id==8) set_trophy_last_grade=grade;
+}
 /* No trophy00.trp in the package. */
 int64_t runtime_file_open(const char *path, int flags, int mode) { (void)path; (void)flags; (void)mode; return -1; }
 int64_t runtime_file_read(int fd, void *buffer, uint64_t size) { (void)fd; (void)buffer; (void)size; return -1; }
@@ -420,7 +426,7 @@ int main(void) {
     test_save_mtimes_count=0;
 
 
-    /* Trophies: nothing unlocked; without trophy00.trp the count is still the game's 65. */
+    /* Trophies: nothing unlocked; without trophy00.trp the count is still the game's 35. */
     uint32_t flags[4]={~0u,~0u,~0u,~0u}, count=7;
     assert(trophy_unlock_state(1,1,flags,&count)==0 && !flags[0] && !flags[3] && count==TROPHY_GAME_COUNT);
     assert(trophy_unlock_state(1,1,NULL,&count)==TROPHY_INVALID && trophy_release(0)==TROPHY_INVALID);
@@ -485,7 +491,10 @@ int main(void) {
     memset(trophy_details,0,sizeof(trophy_details));
     trophy_load_once();
 
-    /* Verified: names are resolved from mock_user_dir/trophy_names.txt */
+    /* Verified: names are resolved from mock_user_dir/trophy_names.txt, the built-in list for the rest,
+     * and every trophy reaches the overlay's list with its grade (8: all endings, gold). */
+    assert(!strcmp(trophy_names[5],"100 nightmares have ended.") && !strcmp(trophy_details[5],"Clear all quests in Quest Mode."));
+    assert(set_trophy_calls>=TROPHY_GAME_COUNT && set_trophy_last_grade==1);
     assert(!strcmp(trophy_names[0],"Last Human"));
     assert(!strcmp(trophy_names[1],"Saviour"));
     assert(!strcmp(trophy_details[1],"Rescue a human"));

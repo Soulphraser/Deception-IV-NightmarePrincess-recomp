@@ -96,6 +96,10 @@ A DLC dump is a folder per add-on, named after its label (the end of its content
   ...
 ```
 
+## Trophies
+
+The game's 35 trophies unlock as on a PS4: a card in the upper right corner shows each one with its grade, and the unlocks are kept in your save folder (`trophies.dat`). **F2** (or **Trophies** at the bottom of the Display Settings page, for a gamepad) opens the Trophies page: every trophy, what it takes to get it, which you have and your progress by grade. A `trophy_names.txt` in the save folder (`ID=Name | Description` lines) replaces the built-in texts.
+
 ## Bringing over a PS4, PS3 or PS Vita save
 
 All three console versions write the same save files, so your progress carries over. Run **`deception-saves.exe`** (`deception-saves` on Linux), pick where the saves come from (PS4, PS3, PS Vita or this port) and the folder holding them (or drop the folder on the window), pick where they go, and press **Convert**. Into this port, it writes straight into your save folder after backing up the old saves; for a console, it writes the files to import there. The saves must be decrypted: Apollo Save Tool (PS4, PS3), RPCS3's savedata folder, or VitaShell / savemgr (PS Vita). Game progress and settings are converted (the PS Vita's settings are laid out differently, so they stay with the Vita); replays and quest data are not yet.
@@ -144,6 +148,7 @@ clicks the touchpad. The keyboard works alongside a gamepad:
 | **F10**, or hold **Select** or **Start** 2 s | Display Settings                              |
 | **F9**                                       | sharpening on or off                          |
 | **F3**                                       | FPS counter on or off                         |
+| **F2**                                       | Trophies page                                 |
 | **F4**, or **Select**+**Start**              | asks "Exit Deception?" (No is selected first) |
 | **Alt+F4**                                   | closes the game without confirmation          |
 

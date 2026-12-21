@@ -143,6 +143,13 @@ static ABI int32_t invitation_result(uint8_t *result) {
     memcpy(result+8,codes,8); memset(result+16,0,40);
     return 0;
 }
+/* sceInvitationDialogGetResult (the older form the game imports): result @0, errorCode @4. */
+static ABI int32_t invitation_result_old(int32_t *result) {
+    int32_t r=dialog_result(INVITATION,result);
+    if (r) return r;
+    result[0]=RESULT_USER_CANCELED; result[1]=NP_SIGNED_OUT;
+    return 0;
+}
 static ABI int32_t invitation_term(void) { return dialog_term(INVITATION); }
 /* sceErrorDialog*: param {int32 size, int32 errorCode, ...}; the code goes to the log. */
 static ABI int32_t error_init(void) { return dialog_init(ERROR_DIALOG); }
@@ -240,6 +247,11 @@ static const RuntimeExport exports[]={
     {"sceErrorDialogInitialize",error_init}, {"sceErrorDialogOpen",error_open},
     {"sceErrorDialogUpdateStatus",error_status}, {"sceErrorDialogTerminate",error_term},
     {"sceErrorDialogClose",error_close},
+    /* The forms Deception imports alongside the A ones (issue #6: an unsupported import stopped
+     * the game). sceErrorDialogGetStatus is UpdateStatus without the update, as is
+     * sceMsgDialogGetStatus (runtime_services.c). */
+    {"sceInvitationDialogOpen",invitation_open}, {"sceInvitationDialogGetResult",invitation_result_old},
+    {"sceErrorDialogGetStatus",error_status}, {"sceNpTssCreateNpTitleCtx",signed_out},
     {"sceNpFriendListDialogInitialize",friends_init}, {"sceNpFriendListDialogOpenA",friends_open},
     {"sceNpFriendListDialogUpdateStatus",friends_status}, {"sceNpFriendListDialogGetResultA",friends_result},
     {"sceNpFriendListDialogClose",friends_close}, {"sceNpFriendListDialogTerminate",friends_term},

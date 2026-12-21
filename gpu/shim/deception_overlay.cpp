@@ -114,8 +114,23 @@ constexpr auto kResolutionSettle = std::chrono::seconds(1);
 // guarded by imgui_mutex.
 std::atomic<bool> exit_open{false};
 int exit_focus = 0;
+// Trophies (src/runtime_services.c, deception_gpu_set_trophy): the game's list for the Trophies
+// page (F2, or the Display Settings row) and the unlock cards, guarded by trophy_mutex.
+struct Trophy {
+    int id = 0, grade = 3; ///< 0 platinum, 1 gold, 2 silver, 3 bronze
+    std::string title, detail;
+    bool unlocked = false;
+};
+std::mutex trophy_mutex;
+std::vector<Trophy> trophies;          ///< by id
+std::vector<int> trophy_cards;         ///< ids of unlock cards still to show, the first on screen
+std::atomic<s64> trophy_card_since{0}; ///< when the first card appeared (0: not yet)
+constexpr s64 kTrophyCardMs = 6000;
+std::atomic<bool> trophies_open{false};
+int trophy_focus = 0; ///< imgui_mutex held
 enum DisplayRow : int {
-    RowMode, RowResolution, RowMonitor, RowVsync, RowSharpen, RowUpscale, RowAntiAliasing, RowAnisotropy, RowFps, RowCount
+    RowMode, RowResolution, RowMonitor, RowVsync, RowSharpen, RowUpscale, RowAntiAliasing, RowAnisotropy, RowFps,
+    RowTrophies, RowCount
 };
 // The pages' fonts (InitImGui): headings, and rows and sentences.
 ImFont* title_font = nullptr;
@@ -377,6 +392,12 @@ void ChangeDisplayRow(int row, int delta) {
         break;
     }
     case RowFps: s.fps_counter = !s.fps_counter; break;
+    case RowTrophies: // Right, Enter or Cross opens the Trophies page over this one
+        if (delta > 0) {
+            trophy_focus = 0;
+            trophies_open = true;
+        }
+        return;
     default: return;
     }
     display_dirty = true;
@@ -449,6 +470,18 @@ DisplayRowText DisplayRowAt(int row) {
                            "game's own. Applies the next time the game starts.";
         if (level != s.startup_anisotropy) help += " Restart the game to see this change.";
         return {"Anisotropic filtering", level ? std::to_string(level) + "x" : "Off (game's)", help};
+    }
+    case RowTrophies: {
+        int got = 0, total = 0;
+        {
+            std::scoped_lock lock{trophy_mutex};
+            for (const Trophy& t : trophies) {
+                total += !t.title.empty();
+                got += t.unlocked;
+            }
+        }
+        return {"Trophies", total ? std::to_string(got) + " / " + std::to_string(total) : "Open",
+                "Every trophy of the game, what it takes to get it and which you have. F2 also opens it.", false};
     }
     case RowFps:
         return {"FPS counter", s.fps_counter ? "On" : "Off",
@@ -682,6 +715,191 @@ void DisplaySettingsBox() {
 
 // The exit prompt, drawn like the game's own questions: the question over YES and NO in a gold
 // frame, NO chosen first, and the buttons at the bottom.
+// --- Trophies ---
+
+// A grade's colour in the overlay's linear values (sRGB platinum #bcd8f0, gold #f0c048, silver
+// #c8ccd4, bronze #c87a44); a locked trophy's medal is dark.
+ImU32 GradeInk(int grade, int alpha = 255) {
+    static const int srgb[4][3] = {{0xbc, 0xd8, 0xf0}, {0xf0, 0xc0, 0x48}, {0xc8, 0xcc, 0xd4}, {0xc8, 0x7a, 0x44}};
+    const int* c = srgb[std::clamp(grade, 0, 3)];
+    auto lin = [](int v) { return int(std::pow(v / 255.0f, 2.2f) * 255.0f + 0.5f); };
+    return IM_COL32(lin(c[0]), lin(c[1]), lin(c[2]), alpha);
+}
+const char* GradeName(int grade) {
+    static const char* const names[4] = {"Platinum", "Gold", "Silver", "Bronze"};
+    return names[std::clamp(grade, 0, 3)];
+}
+
+// A trophy cup on a disc: the grade's colour when unlocked, a dark outline when not.
+void Medal(ImDrawList* dl, ImVec2 c, float r, int grade, bool lit, float px) {
+    const ImU32 ink = lit ? GradeInk(grade) : IM_COL32(0x10, 0x09, 0x04, 0xff), line = std::max(1.0f, 2.0f * px);
+    dl->AddCircleFilled(c, r, PageInk::IconFill, 32);
+    dl->AddCircle(c, r, lit ? ink : PageInk::GoldDim, 32, line);
+    const float s = r * 0.5f;
+    // The cup: a bowl, two handles, the stem and the foot.
+    dl->PathArcTo(ImVec2(c.x, c.y - s * 0.55f), s * 0.8f, 0.0f, IM_PI, 16);
+    dl->PathFillConvex(ink);
+    dl->AddRectFilled(ImVec2(c.x - s * 0.8f, c.y - s * 0.95f), ImVec2(c.x + s * 0.8f, c.y - s * 0.55f), ink);
+    dl->AddCircle(ImVec2(c.x - s * 0.85f, c.y - s * 0.45f), s * 0.3f, ink, 12, line);
+    dl->AddCircle(ImVec2(c.x + s * 0.85f, c.y - s * 0.45f), s * 0.3f, ink, 12, line);
+    dl->AddRectFilled(ImVec2(c.x - s * 0.12f, c.y + s * 0.2f), ImVec2(c.x + s * 0.12f, c.y + s * 0.65f), ink);
+    dl->AddRectFilled(ImVec2(c.x - s * 0.5f, c.y + s * 0.65f), ImVec2(c.x + s * 0.5f, c.y + s * 0.85f), ink);
+}
+
+// The unlock card in the upper right corner, as the PS4's: the medal, "TROPHY UNLOCKED" with the
+// grade, the trophy's name and what earned it. Cards queue; each stays kTrophyCardMs.
+void TrophyCard() {
+    Trophy t;
+    {
+        std::scoped_lock lock{trophy_mutex};
+        if (trophy_cards.empty()) return;
+        s64 since = trophy_card_since.load();
+        const s64 now = NowMs();
+        if (!since) trophy_card_since = since = now;
+        if (now - since >= kTrophyCardMs) {
+            trophy_cards.erase(trophy_cards.begin());
+            trophy_card_since = trophy_cards.empty() ? 0 : now;
+            if (trophy_cards.empty()) return;
+        }
+        const int id = trophy_cards.front();
+        if (id >= 0 && size_t(id) < trophies.size()) t = trophies[size_t(id)];
+        else t.title = "Trophy " + std::to_string(id);
+    }
+    const ImGuiViewport* viewport = ImGui::GetMainViewport();
+    const float px = viewport->Size.y / 1080.0f;
+    const float w = 720.0f * px, margin = 28.0f * px, r = 46.0f * px;
+    const float head_size = 22.0f * px, title_size = 26.0f * px, detail_size = 22.0f * px;
+    const float wrap = w - 60.0f * px - 2 * r - 24.0f * px;
+    // The card grows with the name (some are a sentence or two) and what earned it.
+    const float title_h = text_font->CalcTextSizeA(title_size, FLT_MAX, wrap, t.title.c_str()).y;
+    const float detail_h = text_font->CalcTextSizeA(detail_size, FLT_MAX, wrap, t.detail.c_str()).y;
+    const float h = std::max(2 * r + 40.0f * px, 18.0f * px + head_size + 8.0f * px + title_h + 8.0f * px + detail_h + 20.0f * px);
+    const ImVec2 a(viewport->Pos.x + viewport->Size.x - w - margin, viewport->Pos.y + margin), b(a.x + w, a.y + h);
+    ImGui::SetNextWindowPos(viewport->Pos, ImGuiCond_Always);
+    ImGui::SetNextWindowSize(viewport->Size, ImGuiCond_Always);
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize, 0.0f);
+    ImGui::Begin("##trophy_card", nullptr,
+                 ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoBackground | ImGuiWindowFlags_NoInputs |
+                     ImGuiWindowFlags_NoNav | ImGuiWindowFlags_NoFocusOnAppearing);
+    ImDrawList* dl = ImGui::GetWindowDrawList();
+    dl->AddRectFilled(a, b, IM_COL32(0x01, 0x00, 0x00, 0xf6));
+    dl->AddRect(a, b, PageInk::GoldHi, 0.0f, 0, std::max(1.0f, 2.0f * px));
+    dl->AddRect(ImVec2(a.x + 5 * px, a.y + 5 * px), ImVec2(b.x - 5 * px, b.y - 5 * px), PageInk::GoldDim, 0.0f, 0, px);
+    Medal(dl, ImVec2(a.x + 30 * px + r, a.y + h * 0.5f), r, t.grade, true, px);
+    const float tx = a.x + 60 * px + 2 * r;
+    const std::string head = std::string("TROPHY UNLOCKED  -  ") + Upper(GradeName(t.grade));
+    float y = a.y + 18.0f * px;
+    PageText(dl, text_font, head_size, ImVec2(tx, y), head.c_str(), GradeInk(t.grade));
+    y += head_size + 8.0f * px;
+    dl->AddText(text_font, title_size, ImVec2(tx, y), PageInk::Text, t.title.c_str(), nullptr, wrap);
+    y += title_h + 8.0f * px;
+    dl->AddText(text_font, detail_size, ImVec2(tx, y), PageInk::Help, t.detail.c_str(), nullptr, wrap);
+    ImGui::End();
+    ImGui::PopStyleVar();
+}
+
+// The Trophies page: the count and progress, then one row per trophy (its medal, name, what it
+// takes and whether it is unlocked), the chosen one on the amber band; Up/Down scroll.
+void TrophyListBox() {
+    std::vector<Trophy> list;
+    {
+        std::scoped_lock lock{trophy_mutex};
+        for (const Trophy& t : trophies)
+            if (!t.title.empty()) list.push_back(t);
+    }
+    const ImGuiViewport* viewport = ImGui::GetMainViewport();
+    const float px = viewport->Size.y / 1080.0f;
+    ImGui::SetNextWindowPos(viewport->Pos, ImGuiCond_Always);
+    ImGui::SetNextWindowSize(viewport->Size, ImGuiCond_Always);
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize, 0.0f);
+    ImGui::Begin("##trophies", nullptr,
+                 ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoBackground | ImGuiWindowFlags_NoInputs |
+                     ImGuiWindowFlags_NoNav | ImGuiWindowFlags_NoFocusOnAppearing);
+    ImDrawList* dl = ImGui::GetWindowDrawList();
+    const ImVec2 o = viewport->Pos, size = viewport->Size;
+    dl->AddRectFilled(o, ImVec2(o.x + size.x, o.y + size.y), PageInk::Shade);
+    const float pad = 48.0f * px, title_size = 50.0f * px, row_h = 92.0f * px, gap = 8.0f * px;
+    const float panel_w = std::min(size.x - 80.0f * px, 1360.0f * px);
+    const float top = o.y + 30.0f * px, bottom = o.y + size.y - 250.0f * px;
+    const float x0 = o.x + (size.x - panel_w) * 0.5f, x1 = x0 + panel_w;
+    GoldPanel(dl, ImVec2(x0, top), ImVec2(x1, bottom), px);
+    const char* title = "TROPHIES";
+    PageText(dl, title_font, title_size, ImVec2(o.x + (size.x - TextWidth(title_font, title_size, title)) * 0.5f, top + pad - 18.0f * px),
+             title, PageInk::Title);
+    int got = 0, by_grade[4] = {}, of_grade[4] = {};
+    for (const Trophy& t : list) {
+        got += t.unlocked;
+        of_grade[std::clamp(t.grade, 0, 3)]++;
+        by_grade[std::clamp(t.grade, 0, 3)] += t.unlocked;
+    }
+    const float rule_y = top + pad + title_size + 2.0f * px;
+    Rule(dl, x0 + panel_w * 0.25f, x1 - panel_w * 0.25f, rule_y, px);
+    std::string help;
+    if (list.empty()) {
+        const char* none = "The trophy list appears once the game has started.";
+        PageText(dl, text_font, 30.0f * px, ImVec2(o.x + (size.x - TextWidth(text_font, 30.0f * px, none)) * 0.5f, rule_y + 60.0f * px),
+                 none, PageInk::TextDim);
+    } else {
+        char summary[160];
+        std::snprintf(summary, sizeof(summary), "%d of %zu unlocked (%d%%)   Platinum %d/%d   Gold %d/%d   Silver %d/%d   Bronze %d/%d",
+                      got, list.size(), int(got * 100 / int(list.size())), by_grade[0], of_grade[0], by_grade[1], of_grade[1],
+                      by_grade[2], of_grade[2], by_grade[3], of_grade[3]);
+        const float ss = 24.0f * px;
+        PageText(dl, text_font, ss, ImVec2(o.x + (size.x - TextWidth(text_font, ss, summary)) * 0.5f, rule_y + 14.0f * px), summary,
+                 PageInk::Help);
+        // The bar of progress under it.
+        const float bar_y = rule_y + 50.0f * px, bx0 = x0 + panel_w * 0.3f, bx1 = x1 - panel_w * 0.3f;
+        dl->AddRectFilled(ImVec2(bx0, bar_y), ImVec2(bx1, bar_y + 6.0f * px), PageInk::GoldDim);
+        dl->AddRectFilled(ImVec2(bx0, bar_y), ImVec2(bx0 + (bx1 - bx0) * float(got) / float(list.size()), bar_y + 6.0f * px),
+                          PageInk::GoldHi);
+
+        trophy_focus = std::clamp(trophy_focus, 0, int(list.size()) - 1);
+        const float list_top = bar_y + 26.0f * px, list_bottom = bottom - pad * 0.6f;
+        const int fit = std::max(1, int((list_bottom - list_top + gap) / (row_h + gap)));
+        const int first = std::clamp(trophy_focus - fit / 2, 0, std::max(0, int(list.size()) - fit));
+        const float rx0 = x0 + pad, rx1 = x1 - pad;
+        dl->PushClipRect(ImVec2(rx0 - 40 * px, list_top), ImVec2(rx1 + 40 * px, list_bottom), true);
+        for (int i = first; i < int(list.size()) && i < first + fit; ++i) {
+            const Trophy& t = list[size_t(i)];
+            const bool focus = i == trophy_focus;
+            const float y = list_top + float(i - first) * (row_h + gap);
+            const ImVec2 a(rx0, y), b(rx1, y + row_h);
+            ChoiceRow(dl, a, b, focus, px);
+            const float r = 32.0f * px;
+            Medal(dl, ImVec2(a.x + 70.0f * px, y + row_h * 0.5f), r, t.grade, t.unlocked, px);
+            const float tx = a.x + 70.0f * px + r + 28.0f * px, state_w = 200.0f * px;
+            const float wrap = b.x - state_w - tx;
+            const ImU32 ink = t.unlocked || focus ? PageInk::Text : PageInk::TextDim;
+            // The name on one line (cut with an ellipsis when long), what it takes under it.
+            std::string name = t.title;
+            const float ns = 25.0f * px, ds = 22.0f * px;
+            while (name.size() > 4 && TextWidth(text_font, ns, name.c_str()) > wrap) name.resize(name.size() - 4), name += "...";
+            PageText(dl, text_font, ns, ImVec2(tx, y + 14.0f * px), name.c_str(), ink);
+            PageText(dl, text_font, ds, ImVec2(tx, y + 50.0f * px), t.detail.c_str(), t.unlocked ? PageInk::Help : PageInk::TextDim);
+            const char* state = t.unlocked ? "Unlocked" : "Locked";
+            const ImU32 state_ink = t.unlocked ? GradeInk(t.grade) : PageInk::TextDim;
+            PageText(dl, text_font, ds, ImVec2(b.x - 40.0f * px - TextWidth(text_font, ds, state), y + 18.0f * px), state, state_ink);
+            const char* grade = GradeName(t.grade);
+            PageText(dl, text_font, ds * 0.9f, ImVec2(b.x - 40.0f * px - TextWidth(text_font, ds * 0.9f, grade), y + 50.0f * px), grade,
+                     PageInk::TextDim);
+            if (focus) help = t.title;
+        }
+        dl->PopClipRect();
+        // Arrows when there is more above or below.
+        const float cx = o.x + size.x * 0.5f, t = 10.0f * px;
+        if (first > 0)
+            dl->AddTriangleFilled(ImVec2(cx, list_top - 18.0f * px), ImVec2(cx - t, list_top - 6.0f * px),
+                                  ImVec2(cx + t, list_top - 6.0f * px), PageInk::GoldHi);
+        if (first + fit < int(list.size()))
+            dl->AddTriangleFilled(ImVec2(cx, list_bottom + 16.0f * px), ImVec2(cx + t, list_bottom + 4.0f * px),
+                                  ImVec2(cx - t, list_bottom + 4.0f * px), PageInk::GoldHi);
+    }
+    const Hint hints[2] = {{Button::UpDown, "Scroll"}, {Button::Circle, "Back"}};
+    PageFooter(dl, o, size, px, help, hints, 2, "Keyboard: arrow keys, Page Up/Down, Esc or F2");
+    ImGui::End();
+    ImGui::PopStyleVar();
+}
+
 void ExitPromptBox() {
     const ImGuiViewport* viewport = ImGui::GetMainViewport();
     const float px = viewport->Size.y / 1080.0f;
@@ -763,6 +981,34 @@ bool HandleExitEvent(const SDL_Event& event) {
             SDL_PushEvent(&quit);
         }
     }
+    return true;
+}
+
+// The Trophies page takes every key and button while it is open: Up/Down (L1/R1, Page Up/Down a
+// page) scroll, Circle, Esc or F2 close it.
+bool HandleTrophyEvent(const SDL_Event& event) {
+    int move = 0;
+    bool close = false;
+    if (event.type == SDL_EVENT_KEY_DOWN) {
+        const SDL_Keycode key = event.key.key;
+        move = key == SDLK_UP || key == SDLK_W ? -1 : key == SDLK_DOWN || key == SDLK_S ? 1
+               : key == SDLK_PAGEUP ? -6 : key == SDLK_PAGEDOWN ? 6 : key == SDLK_HOME ? -1000 : key == SDLK_END ? 1000 : 0;
+        close = !event.key.repeat && (key == SDLK_ESCAPE || key == SDLK_BACKSPACE || key == SDLK_F2);
+    } else if (event.type == SDL_EVENT_GAMEPAD_BUTTON_DOWN) {
+        const u8 button = event.gbutton.button;
+        move = button == SDL_GAMEPAD_BUTTON_DPAD_UP ? -1 : button == SDL_GAMEPAD_BUTTON_DPAD_DOWN ? 1
+               : button == SDL_GAMEPAD_BUTTON_LEFT_SHOULDER ? -6 : button == SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER ? 6 : 0;
+        close = button == SDL_GAMEPAD_BUTTON_EAST || button == SDL_GAMEPAD_BUTTON_START || button == SDL_GAMEPAD_BUTTON_BACK;
+    } else {
+        return event.type == SDL_EVENT_KEY_UP || event.type == SDL_EVENT_GAMEPAD_BUTTON_UP;
+    }
+    if (move) {
+        std::scoped_lock lock{trophy_mutex};
+        int count = 0;
+        for (const Trophy& t : trophies) count += !t.title.empty();
+        trophy_focus = std::clamp(trophy_focus + move, 0, std::max(0, count - 1));
+    }
+    if (close) trophies_open = false; // back to the Display Settings page when it was opened from there
     return true;
 }
 
@@ -1107,7 +1353,8 @@ void DrawWindows() {
         LoadingScreen();
     }
     float corner = ImGui::GetMainViewport()->WorkPos.y + ImGui::GetMainViewport()->WorkSize.y - 12.0f * base_scale;
-    if (NoticeActive() && !display_open && !exit_open) { // their button hints use the bottom of the screen
+    TrophyCard();
+    if (NoticeActive() && !display_open && !exit_open && !trophies_open) { // their button hints use the bottom of the screen
         Notice(corner);
     }
     if (PrefetchActive() && !loading) {
@@ -1128,7 +1375,9 @@ void DrawWindows() {
     if (DeceptionSettings::Get().fps_counter.load(std::memory_order_relaxed) && !loading) {
         FpsCounter();
     }
-    if (display_open && !choice_active) {
+    if (trophies_open && !choice_active) {
+        TrophyListBox();
+    } else if (display_open && !choice_active) {
         DisplaySettingsBox();
     } else if (exit_open && !choice_active) {
         ExitPromptBox();
@@ -1189,6 +1438,9 @@ bool HandleEvent(const SDL_Event& event) {
     if (choice_active) {
         return HandleChoiceEvent(event);
     }
+    if (trophies_open) {
+        return HandleTrophyEvent(event);
+    }
     if (display_open) {
         return HandleDisplayEvent(event);
     }
@@ -1212,6 +1464,12 @@ bool HandleEvent(const SDL_Event& event) {
         s.sharpening = !s.sharpening;
         ShowNotice(s.sharpening ? "Sharpening: On" : "Sharpening: Off", 1500);
         DeceptionSettings::SaveDisplay();
+        return true;
+    }
+    // F2 opens the Trophies page.
+    if (event.type == SDL_EVENT_KEY_DOWN && event.key.key == SDLK_F2 && !event.key.repeat && !text_entry_active) {
+        trophy_focus = 0;
+        trophies_open = true;
         return true;
     }
     // F3 shows or hides the FPS counter (saved at once).
@@ -1313,19 +1571,52 @@ void NoteSplashFrame(bool picture) {
     }
 }
 
+bool TrophyCardActive() {
+    std::scoped_lock lock{trophy_mutex};
+    return !trophy_cards.empty();
+}
+
 bool Visible() {
     const int splash = splash_state;
     return initialized && (splash == SplashShown || splash == SplashFading || loading ||background_total || PrefetchActive() || CompileNoteActive() ||
                            text_entry_active || choice_active || choice_retiring || NoticeActive() || display_open ||
-                           exit_open || DeceptionSettings::Get().fps_counter.load(std::memory_order_relaxed));
+                           exit_open || trophies_open || TrophyCardActive() ||
+                           DeceptionSettings::Get().fps_counter.load(std::memory_order_relaxed));
 }
 
 void NoteGameFrame() {
     fps_frames.fetch_add(1, std::memory_order_relaxed);
 }
 
+void SetTrophy(int id, int grade, const std::string& title, const std::string& detail, bool unlocked) {
+    if (id < 0 || id >= 1024) return;
+    std::scoped_lock lock{trophy_mutex};
+    if (trophies.size() <= size_t(id)) trophies.resize(size_t(id) + 1);
+    Trophy& t = trophies[size_t(id)];
+    t.id = id;
+    t.grade = grade;
+    t.title = title;
+    t.detail = detail;
+    t.unlocked = t.unlocked || unlocked;
+}
+
+void QueueTrophyCard(int id, const std::string& title, const std::string& detail) {
+    std::scoped_lock lock{trophy_mutex};
+    if (id >= 0 && id < 1024) {
+        if (trophies.size() <= size_t(id)) trophies.resize(size_t(id) + 1);
+        Trophy& t = trophies[size_t(id)];
+        t.id = id;
+        if (t.title.empty()) t.title = title;
+        if (t.detail.empty()) t.detail = detail;
+        t.unlocked = true;
+    }
+    if (trophy_cards.empty()) trophy_card_since = 0;
+    trophy_cards.push_back(id);
+    std::printf("Overlay: trophy %d card\n", id);
+}
+
 bool CapturesInput() {
-    return text_entry_active || choice_active || display_open || exit_open;
+    return text_entry_active || choice_active || display_open || exit_open || trophies_open;
 }
 
 void BeginChoice(const std::string& title, const std::vector<std::string>& items,
@@ -1415,11 +1706,12 @@ extern "C" void deception_gpu_notice(const char* text, int milliseconds) {
 // notice in the corner.
 extern "C" void deception_gpu_toast_trophy(int id, const char* title, const char* detail, const unsigned char* png,
                                             uint64_t png_size) {
-    (void)id;
-    (void)detail;
     (void)png;
     (void)png_size;
-    if (title && title[0]) {
-        DeceptionOverlay::ShowNotice(std::string("Trophy: ") + title, 5000);
-    }
+    DeceptionOverlay::QueueTrophyCard(id, title ? title : "", detail ? detail : "");
+}
+
+// Called by the runtime for each trophy once the game registers them (src/runtime_services.c).
+extern "C" void deception_gpu_set_trophy(int id, int grade, const char* title, const char* detail, int unlocked) {
+    DeceptionOverlay::SetTrophy(id, grade, title ? title : "", detail ? detail : "", unlocked != 0);
 }

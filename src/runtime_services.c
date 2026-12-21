@@ -682,10 +682,13 @@ static ABI int32_t ime_update(void *handler) { (void)handler; return keyboard_op
  * own sce_sys/trophy/trophy00.trp. The unlocked set is saved in <user dir>/trophies.dat
  * (user dir: DECEPTION_USER_DIR, or "user"). Names for the unlock notice come from an optional,
  * hand-made <user dir>/trophy_names.txt.
- * Without the TRP (some dumps lack it) the count is still the game's 65 (ids 0-64, TROP000-064 in
- * Deception's trophy00.trp): with a count of 0 every trophy would read as locked. */
+ * Without the TRP (some dumps lack it) the count is still the game's 35 (ids 0-34, TROP000-034 in
+ * Deception's trophy00.trp): with a count of 0 every trophy would read as locked.
+ * The names, requirements and grades are the game's PSN list (NPWR09250_00), in id order (the
+ * TRP's icons give the same grades: TROP000 platinum, 006/007/011/013/030 silver, 008/012/014-017
+ * gold, the rest bronze); its TROP*.ESFM texts are encrypted. trophy_names.txt overrides them. */
 #define TROPHY_MAX 128
-#define TROPHY_GAME_COUNT 65
+#define TROPHY_GAME_COUNT 35
 #define TROPHY_ALREADY_UNLOCKED ((int32_t)0x8055160C) /* checked by the game's unlock callback */
 static uint32_t trophy_flags[4];
 static uint32_t trophy_total;
@@ -739,13 +742,59 @@ static int trophy_icon(int32_t id,const unsigned char **png,uint64_t *size) {
 }
 /* Names: <user dir>/trophy_names.txt, one "ID=Name | Description" per line (the description is
  * optional), # starts a comment. */
-static char trophy_names[TROPHY_MAX][64];
+static char trophy_names[TROPHY_MAX][160];
 static char trophy_details[TROPHY_MAX][160];
+/* Grades: P platinum, G gold, S silver, B bronze (deception_gpu_set_trophy's 0-3). */
+static const struct { char grade; const char *name, *detail; } trophy_list[TROPHY_GAME_COUNT]={
+    {'P',"The Queen reigns mercilessly over all nightmares.","Acquire all trophies."},
+    {'B',"Revealed the first nightmare to humanity.","Clear 1 quest in Quest Mode."},
+    {'B',"Revealed 10 nightmares.","Clear 10 quests in Quest Mode."},
+    {'B',"Revealed 30 nightmares.","Clear 30 quests in Quest Mode."},
+    {'B',"More than halfway through the long nightmare.","Clear 50 quests in Quest Mode."},
+    {'B',"100 nightmares have ended.","Clear all quests in Quest Mode."},
+    {'S',"Dark Side Heaven is where souls are pitted against each other to create condensed souls. It's purpose has been achieved.","Watch 1 ending in Quest Mode."},
+    {'S',"Kanata returns to her world, though she has but little time to stay there.","Watch 2 endings in Quest Mode."},
+    {'G',"Kanata Fuyuno's Dark Side Heaven was split into two worlds.","Watch all endings in Quest Mode."},
+    {'B',"Stole 50 Nightmare Fruits","Clear 50 rewards in Quest Mode."},
+    {'B',"Stole 100 Nightmare Fruits","Clear 100 rewards in Quest Mode."},
+    {'S',"Stole 200 Nightmare Fruits","Clear 200 rewards in Quest Mode."},
+    {'G',"Stole all Nightmare Fruits","Clear all rewards in Quest Mode."},
+    {'S',"Pursuit of the 100th nightmare has refined it into a more beautiful nightmare.","Clear all quests at Rank A or higher."},
+    {'G',"Pursuit of the 100th nightmare has refined it into the most exquisite nightmare.","Clear all quests at Rank S or higher."},
+    {'G',"Having gained all traps, Velguirie rejoices: \"Now to truly enjoy the most exquisite nightmare.\"","Acquire all traps in Quest Mode."},
+    {'G',"Having gained all abilities, Velguirie smiles. \"Now I can trample all under my foot.\"","Acquire all abilities in Quest Mode."},
+    {'G',"Having gathered all flesh, Velguirie fantasizes about the sacrifices that can be made.","Acquire all edit parts in Quest Mode."},
+    {'B',"During her story, Laegrinna, Princess of Darkness, meets the Other Princess.","Meet Laegrinna in Quest Mode."},
+    {'B',"The Other Princess takes the flesh and soul of Laegrinna, Princess of Darkness, and becomes servant to Velguirie.","Get Laegrinna as a playable character in Quest Mode."},
+    {'B',"Millennia, Princess of Deception, sees Velguirie as a human.","Meet Millennia in Quest Mode."},
+    {'B',"Before her flesh and soul are taken, Millennia, Princess of Deception, regains the lost memories of her childhood.","Get Millennia as a playable character in Quest Mode."},
+    {'B',"Reina, Princess of Tragedy, stands quietly apart from curse and adversity.","Meet Reina in Quest Mode."},
+    {'B',"Before having her flesh and soul taken, Reina, Princess of Tragedy, pleads for an end to the revenge.","Get Reina as a playable character in Quest Mode."},
+    {'B',"Allura, Princess of Stigma, is freed from the clutches of evil in Dark Side Heaven.","Meet Allura in Quest Mode."},
+    {'B',"Before having her flesh and soul taken, Allura, Princess of Stigma, enters a world free of betrayal and conspiracy.","Get Allura as a playable character in Quest Mode."},
+    {'B',"Kanata Fuyuno sees Velguirie and is troubled.","Meet Kanata Fuyuno in Quest Mode."},
+    {'B',"Kanata Fuyuno regains her original form.","Get Kanata Fuyuno as a playable character in Quest Mode."},
+    {'B',"Velguirie now has control of the flesh of 5 girls chosen by Ephemera.","Get all playable characters in Quest Mode."},
+    {'B',"5 Ephemera are released into different worlds. Each stakes her existence on the girl to whom she is drawn.","Meet the 5 Ephemera in Quest Mode."},
+    {'S',"Offered 100 souls to the Great One.","Defeat 100 humans in Quest Mode."},
+    {'B',"Created first sacrifice from stolen flesh.","Edit an enemy character in Deception Studio."},
+    {'B',"Created first Nightmare Memory.","Create a video in Deception Studio."},
+    {'B',"Looked into the Nightmare Memory created at another Dark Side Heaven.","Download a video in Deception Studio."},
+    {'B',"You learned you can create your own nightmare.","Create a Cross-Quest in Deception Studio."},
+};
+static int trophy_grade(int id) {
+    if (id<0 || id>=TROPHY_GAME_COUNT) return 3;
+    switch (trophy_list[id].grade) { case 'P': return 0; case 'G': return 1; case 'S': return 2; default: return 3; }
+}
 static FILE *trophy_open_text(char *path,size_t size) {
     snprintf(path,size,"%s/trophy_names.txt",trophy_dir());
     return fopen(path,"rb");
 }
 static void trophy_load_names(void) {
+    for (int i=0;i<TROPHY_GAME_COUNT;i++) {
+        snprintf(trophy_names[i],sizeof(trophy_names[i]),"%s",trophy_list[i].name);
+        snprintf(trophy_details[i],sizeof(trophy_details[i]),"%s",trophy_list[i].detail);
+    }
     char path[512];
     FILE *f=trophy_open_text(path,sizeof(path));
     if (!f) return;
@@ -781,8 +830,21 @@ static void trophy_load_names(void) {
     fclose(f);
     printf("Runtime: trophies: %u texts read from %s\n",loaded,path);
 }
+static void trophy_load_file(void);
+/* The trophy list page (F2) and the unlock card get every trophy's text, grade and state. Lock held. */
+static void trophy_publish(void) {
+    for (uint32_t i=0;i<trophy_id_count;i++) {
+        const int t=trophy_ids[i];
+        deception_gpu_set_trophy(t,trophy_grade(t),trophy_names[t][0] ? trophy_names[t] : "Trophy",trophy_details[t],
+                                 (int)(trophy_flags[t/32]>>(t%32)&1u));
+    }
+}
 static void trophy_load_once(void) {
     if (trophy_ready) return;
+    trophy_load_file();
+    trophy_publish();
+}
+static void trophy_load_file(void) {
     trophy_ready=1;
     FILE *f=fopen(trophy_state_path(),"rb");
     if (f) { if (fread(trophy_flags,sizeof(trophy_flags),1,f)!=1) memset(trophy_flags,0,sizeof(trophy_flags)); fclose(f); }
@@ -791,7 +853,7 @@ static void trophy_load_once(void) {
     trophy_total=trophy_id_count=TROPHY_GAME_COUNT;
     int fd=(int)runtime_file_open("/app0/sce_sys/trophy/trophy00.trp",0,0);
     if (fd<0) fd=(int)runtime_file_open("/app0/sce_sys/trophy00.trp",0,0);
-    if (fd<0) { note("trophies: trophy00.trp not found; 65 trophies assumed, no trophy icons"); return; }
+    if (fd<0) { note("trophies: trophy00.trp not found; 35 trophies assumed, no trophy icons"); return; }
     const uint64_t limit=32u<<20;
     uint64_t cap=4u<<20, got=0;
     unsigned char *buf=malloc(cap);
@@ -932,7 +994,7 @@ static const RuntimeExport exports[]={
     {"sceNetResolverCreate",net_resolver_create}, {"sceNetResolverDestroy",net_resolver_destroy},
     {"sceNetHtons",net_htons}, {"sceNetNtohs",net_ntohs}, {"sceNetHtonl",net_htonl}, {"sceNetNtohl",net_ntohl},
     {"sceNetInetPton",net_pton}, {"sceNetInetNtop",net_ntop},
-    {"sceNetSocket",net_unreachable}, {"sceNetConnect",net_unreachable}, {"sceNetBind",net_unreachable},
+    {"sceNetGetpeername",net_unreachable}, {"sceNetSocket",net_unreachable}, {"sceNetConnect",net_unreachable}, {"sceNetBind",net_unreachable},
     {"sceNetListen",net_unreachable}, {"sceNetAccept",net_unreachable}, {"sceNetSend",net_unreachable},
     {"sceNetSendto",net_unreachable}, {"sceNetRecv",net_unreachable}, {"sceNetRecvfrom",net_unreachable},
     {"sceNetSetsockopt",net_unreachable}, {"sceNetGetsockopt",net_unreachable},
@@ -1004,7 +1066,8 @@ static const RuntimeExport exports[]={
     {"sceMsgDialogInitialize",msg_init}, {"sceMsgDialogOpen",msg_open},
     {"sceMsgDialogUpdateStatus",msg_status}, {"sceMsgDialogTerminate",msg_term},
     {"sceMsgDialogClose",msg_close},
-    {"sceMsgDialogGetResult",msg_result},
+    {"sceMsgDialogGetResult",msg_result}, {"sceMsgDialogGetStatus",msg_status},
+    {"sceNpMatching2AbortContextStart",ok_void},
     {"sceSaveDataDialogInitialize",save_init}, {"sceSaveDataDialogOpen",save_open},
     {"sceSaveDataDialogUpdateStatus",save_status}, {"sceSaveDataDialogTerminate",save_term},
     {"sceSaveDataDialogClose",save_close},

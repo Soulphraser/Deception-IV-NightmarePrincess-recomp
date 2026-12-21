@@ -248,10 +248,29 @@ def ico_png(ico):
     return max(frames, key=lambda frame: frame[0])[1]
 
 
+def published_version():
+    """The version a GitHub build publishes, or None: a vN.N tag's name, or for a push to main the
+    newest CHANGELOG.md section (## v0.2.3), as the publish job names the release."""
+    if not os.environ.get('GITHUB_ACTIONS'):
+        return None
+    if os.environ.get('GITHUB_REF_TYPE') == 'tag':
+        return os.environ.get('GITHUB_REF_NAME') or None
+    if os.environ.get('GITHUB_REF') == 'refs/heads/main':
+        for line in (PORT / 'CHANGELOG.md').read_text(encoding='utf-8').splitlines():
+            match = re.match(r'## (v\d+(?:\.\d+)+)\s*$', line)
+            if match:
+                return match.group(1)
+    return None
+
+
 def release_name(product='deception-pc'):
-    """<product>-<commit>-<date>, or -<commit>-dirty-<date>-<time> for uncommitted work:
-    what release.txt and the zip are named after. Two releases from one dirty tree differ by the
-    packaging time, so the launcher asks for the setup again after either is unpacked."""
+    """<product>-<version> for a published build (deception-pc-v0.2.3), else <product>-<commit>-<date>,
+    or -<commit>-dirty-<date>-<time> for uncommitted work: what release.txt and the zip are named
+    after. Two releases from one dirty tree differ by the packaging time, so the launcher asks for
+    the setup again after either is unpacked."""
+    version = published_version()
+    if version:
+        return f'{product}-{version}'
     def git(*args):
         return subprocess.run(['git', *args], cwd=PORT, capture_output=True, text=True).stdout.strip()
     described = git('describe', '--tags', '--always', '--dirty') or 'unknown'

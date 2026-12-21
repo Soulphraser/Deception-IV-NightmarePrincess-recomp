@@ -46,6 +46,11 @@ void NoteSplashFrame(bool picture);
 /// Whether anything is drawn this frame.
 bool Visible();
 
+/// A trophy of the game for the Trophies page (F2): grade 0 platinum, 1 gold, 2 silver, 3 bronze.
+void SetTrophy(int id, int grade, const std::string& title, const std::string& detail, bool unlocked);
+/// Any thread: a trophy was unlocked; its card shows in the upper right corner.
+void QueueTrophyCard(int id, const std::string& title, const std::string& detail);
+
 /// A new game frame was presented (vk_presenter.cpp): counted for the FPS counter.
 void NoteGameFrame();
 

@@ -71,6 +71,9 @@ void deception_gpu_notice(const char *text, int milliseconds);
  * for the runtime's call: id, description and PNG icon. */
 void deception_gpu_toast_trophy(int id, const char *title, const char *detail, const unsigned char *png,
                                  uint64_t png_size);
+/* A trophy of the game for the trophy list (F2) and the unlock card: grade 0 platinum, 1 gold,
+ * 2 silver, 3 bronze; called for each once the game registers its trophies, and again on unlock. */
+void deception_gpu_set_trophy(int id, int grade, const char *title, const char *detail, int unlocked);
 #ifdef __cplusplus
 }
 #endif
