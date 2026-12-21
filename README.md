@@ -96,6 +96,10 @@ A DLC dump is a folder per add-on, named after its label (the end of its content
   ...
 ```
 
+## Bringing over a PS4, PS3 or PS Vita save
+
+All three console versions write the same save files, so your progress carries over. Run **`deception-saves.exe`** (`deception-saves` on Linux), pick where the saves come from (PS4, PS3, PS Vita or this port) and the folder holding them (or drop the folder on the window), pick where they go, and press **Convert**. Into this port, it writes straight into your save folder after backing up the old saves; for a console, it writes the files to import there. The saves must be decrypted: Apollo Save Tool (PS4, PS3), RPCS3's savedata folder, or VitaShell / savemgr (PS Vita). Game progress and settings are converted (the PS Vita's settings are laid out differently, so they stay with the Vita); replays and quest data are not yet.
+
 ## Settings
 
 `settings.ini` in your save folder holds every setting, each with a comment. The **Display Settings** panel (**F10**, or hold **Select** for two seconds) changes most of them while the game runs and saves them when it closes:

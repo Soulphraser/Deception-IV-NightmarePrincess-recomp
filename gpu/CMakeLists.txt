@@ -220,6 +220,27 @@ else()
     add_executable(deception-setup ../setup/main_linux.cpp ../setup/setup.cpp)
     target_link_libraries(deception-setup PRIVATE PkgConfig::SDL3)
 endif()
+# deception-saves (saves/): converts the game's saves between the PS4, PS3, PS Vita and this port, in
+# a window drawn like deception-setup (SDL3 and Dear ImGui with its SDL renderer backend).
+set(DECEPTION_SAVES_SOURCES ../saves/main.cpp ../saves/convert.cpp
+    third_party/imgui/imgui.cpp third_party/imgui/imgui_draw.cpp third_party/imgui/imgui_tables.cpp
+    third_party/imgui/imgui_widgets.cpp third_party/imgui/backends/imgui_impl_sdl3.cpp
+    third_party/imgui/backends/imgui_impl_sdlrenderer3.cpp)
+if (WIN32)
+    add_executable(deception-saves WIN32 ${DECEPTION_SAVES_SOURCES} ../saves/saves.rc)
+    set_property(SOURCE ../saves/saves.rc APPEND PROPERTY OBJECT_DEPENDS
+        ${CMAKE_CURRENT_SOURCE_DIR}/../saves/saves.manifest ${CMAKE_CURRENT_SOURCE_DIR}/../res/deception.ico)
+    target_compile_definitions(deception-saves PRIVATE NOMINMAX WIN32_LEAN_AND_MEAN)
+else()
+    add_executable(deception-saves ${DECEPTION_SAVES_SOURCES})
+endif()
+target_include_directories(deception-saves PRIVATE third_party/imgui third_party/imgui/backends ../saves)
+target_compile_definitions(deception-saves PRIVATE
+    DECEPTION_TITLE_FONT_PATH="${CMAKE_CURRENT_SOURCE_DIR}/third_party/fonts/Cinzel-Bold.ttf"
+    DECEPTION_TEXT_FONT_PATH="${CMAKE_CURRENT_SOURCE_DIR}/third_party/fonts/JosefinSlab-SemiBold.ttf")
+set_source_files_properties(../saves/main.cpp PROPERTIES OBJECT_DEPENDS
+    "${CMAKE_CURRENT_SOURCE_DIR}/third_party/fonts/Cinzel-Bold.ttf;${CMAKE_CURRENT_SOURCE_DIR}/third_party/fonts/JosefinSlab-SemiBold.ttf")
+target_link_libraries(deception-saves PRIVATE PkgConfig::SDL3)
 # deception: runtime and renderer unit tests (bash build.sh --test builds and runs every *-test).
 add_executable(audio-test EXCLUDE_FROM_ALL ../tests/test_audio.c ${DECEPTION_COMPAT})
 set_target_properties(audio-test PROPERTIES C_STANDARD 11 C_EXTENSIONS OFF)

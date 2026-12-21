@@ -50,7 +50,7 @@ import zipfile
 
 PORT = Path(__file__).resolve().parent.parent
 LINUX = sys.platform.startswith('linux')
-EXES = ('deception', 'deception-setup') if LINUX else ('deception.exe', 'deception-setup.exe')
+EXES = ('deception', 'deception-setup', 'deception-saves') if LINUX else ('deception.exe', 'deception-setup.exe', 'deception-saves.exe')
 # Linux libraries the host provides: bundled, they break its GPU drivers, display connection or audio
 # (libstdc++ too: Mesa needs the one it was built with, at least as new as this build's).
 HOST_LIBS = re.compile(r'^(linux-vdso|ld-linux.*|libc|libm|libdl|librt|libpthread|libresolv|libutil|libnsl|libanl'
@@ -81,6 +81,8 @@ shadPS4's <game>-patch and dlc/CUSA02859 folders work as they are. No game files
    them) and where your saves go, then press Install.
    It prepares the game from your dump (a few seconds) and offers a desktop shortcut.
 2. Press Play Game, or later start deception.exe or the shortcut.
+
+deception-saves.exe converts your PS4, PS3 or PS Vita save (decrypted) to this port, or back.
 
 Run deception-setup.exe again to change the game or save folder. After unpacking a newer release
 over this folder, run it once more: it keeps your folders and settings.

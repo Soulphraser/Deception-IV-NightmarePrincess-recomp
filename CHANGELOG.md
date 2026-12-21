@@ -5,6 +5,11 @@ Each release's section becomes the text of its GitHub release (`tools/release_no
 tagging: a tag without one does not publish. Keep each entry on one line: GitHub shows a line break
 in release text as a break.
 
+## v0.2.2
+
+- **Early alpha (pre-release).**
+- New: Save Converter (`deception-saves.exe`, `deception-saves` on Linux). Moves your game progress and settings between the PS4, PS3 and PS Vita versions and this port, in either direction, in a window styled like the setup. Saves must be decrypted (Apollo Save Tool, RPCS3, VitaShell / savemgr); your PC saves are backed up first. Replays and quest data are not converted yet.
+
 ## v0.2.1
 
 - **Early alpha (pre-release).**

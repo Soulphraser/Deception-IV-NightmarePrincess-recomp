@@ -21,7 +21,7 @@ Linux)
     compat=() net=() memory=() cflags=(-D_DEFAULT_SOURCE) ;;
 *) echo 'Windows (Git Bash or an MSYS2 shell) or Linux only.' >&2; exit 1 ;;
 esac
-targets=(deception deception-setup)
+targets=(deception deception-setup deception-saves)
 cc=${CC:-clang} cxx=${CXX:-clang++}
 for tool in "$cc" "$cxx" cmake ninja pkg-config make curl; do
     command -v "$tool" >/dev/null || { echo "Need $tool (docs/building.md)." >&2; exit 1; }
