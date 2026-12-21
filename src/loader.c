@@ -110,6 +110,49 @@ __asm__(".text\n.globl enter_on_stack\nenter_on_stack:\n"
         " mov %rdi,%rax\n mov %rsi,%rdi\n mov %rdx,%rsi\n call *%rax\n"
         " mov %rbp,%rsp\n pop %rbp\n ret\n");
 #endif
+/* First-call log for imports (see the relocation loop). Stub layout at t: flag byte at t[0],
+ * code at t+8: cmp byte [t],0; jne go; push rax,rdi,rsi,rdx,rcx,r8,r9; sub rsp,0x80; movdqu
+ * xmm0-7; mov edi,index; movabs rax,logger; call rax; restore; go: jmp [target]. Entry rsp is
+ * 8 mod 16; seven pushes and 0x80 bytes make it 0 mod 16 at the call. */
+#define FIRST_STUB 256
+static char (*first_call_names)[128];
+static unsigned char *first_call_flags;
+static ABI void first_call(uint32_t index) {
+    static uint64_t start;
+    const uint64_t now = SDL_GetTicksNS();
+    if (!start) start = now;
+    unsigned char *flag = first_call_flags + (uint64_t)index * FIRST_STUB;
+    if (*flag) return;
+    *flag = 1;
+    printf("Imports: first %s (%s) at %.2f s\n", runtime_import_name(first_call_names[index]),
+           first_call_names[index], (double)(now - start) / 1e9);
+}
+static void make_first_call_stub(unsigned char *t, uint32_t index, uintptr_t target) {
+    unsigned char *p = t + 8;
+    const uintptr_t logger = (uintptr_t)first_call;
+    t[0] = 0;
+    /* cmp byte [rip+disp32],0 : 80 3d disp32 00 */
+    *p++ = 0x80; *p++ = 0x3d; { int32_t d = (int32_t)(t - (p + 5)); memcpy(p, &d, 4); p += 4; } *p++ = 0;
+    unsigned char *jne = p; *p++ = 0x0f; *p++ = 0x85; p += 4;
+    static const unsigned char save[] = {0x50, 0x57, 0x56, 0x52, 0x51, 0x41, 0x50, 0x41, 0x51,
+                                         0x48, 0x81, 0xec, 0x80, 0x00, 0x00, 0x00};
+    memcpy(p, save, sizeof(save)); p += sizeof(save);
+    for (int x = 0; x < 8; ++x) { /* movdqu [rsp+16x], xmmx */
+        *p++ = 0xf3; *p++ = 0x0f; *p++ = 0x7f; *p++ = (unsigned char)(0x44 | x << 3); *p++ = 0x24; *p++ = (unsigned char)(16 * x);
+    }
+    *p++ = 0xbf; memcpy(p, &index, 4); p += 4;            /* mov edi, index */
+    *p++ = 0x48; *p++ = 0xb8; memcpy(p, &logger, 8); p += 8; /* movabs rax, logger */
+    *p++ = 0xff; *p++ = 0xd0;                              /* call rax */
+    for (int x = 0; x < 8; ++x) { /* movdqu xmmx, [rsp+16x] */
+        *p++ = 0xf3; *p++ = 0x0f; *p++ = 0x6f; *p++ = (unsigned char)(0x44 | x << 3); *p++ = 0x24; *p++ = (unsigned char)(16 * x);
+    }
+    static const unsigned char restore[] = {0x48, 0x81, 0xc4, 0x80, 0x00, 0x00, 0x00,
+                                            0x41, 0x59, 0x41, 0x58, 0x59, 0x5a, 0x5e, 0x5f, 0x58};
+    memcpy(p, restore, sizeof(restore)); p += sizeof(restore);
+    { int32_t d = (int32_t)(p - (jne + 6)); memcpy(jne + 2, &d, 4); }
+    *p++ = 0xff; *p++ = 0x25; *p++ = 0; *p++ = 0; *p++ = 0; *p++ = 0; /* jmp [rip+0] */
+    memcpy(p, &target, 8); p += 8;
+}
 static ABI void guest_exit(void) { puts("Runtime: process finalizer callback reached"); }
 #ifdef _WIN32
 static void describe_address(char *out, size_t size, uintptr_t address) {
@@ -917,6 +960,15 @@ int main(int argc, char **argv) {
         t[8] = 0x48; t[9] = 0xb8; memcpy(t + 10, &handler, 8);
         t[18] = 0xff; t[19] = 0xe0;
     }
+    /* Each import's first call goes to the log with its time ("Imports: first ..."), to see which
+     * system function a game screen or button reaches first (DECEPTION_TRACE_IMPORTS=0 turns this
+     * off). A function import becomes a stub: while its flag byte is clear it saves the argument
+     * registers, logs, then jumps on; after that it only tests the byte. libc is left direct. */
+    const char *trace_env=getenv("DECEPTION_TRACE_IMPORTS");
+    const int trace_imports=!cpu_only && !(trace_env && trace_env[0]=='0');
+    unsigned char *first_stubs=trace_imports ? allocate(round_page((import_count+1)*FIRST_STUB)) : NULL;
+    unsigned char *first_made=trace_imports ? calloc(import_count+1,1) : NULL;
+    if (trace_imports) { first_call_names=names; first_call_flags=first_stubs; }
     for (uint64_t i = 0; i < nr; ++i) {
         uintptr_t value = relocs[i].kind == 2 ? (uintptr_t)(data_traps + page_size * relocs[i].value + relocs[i].addend)
                         : relocs[i].kind == 1 ? (uintptr_t)(traps + 32 * relocs[i].value)
@@ -924,6 +976,15 @@ int main(int argc, char **argv) {
         if (relocs[i].kind) {
             uintptr_t resolved = runtime_resolve(names[relocs[i].value], relocs[i].kind == 2);
             if (resolved) value = resolved + relocs[i].addend;
+            if (resolved && relocs[i].kind == 1 && !relocs[i].addend && first_stubs && !strstr(names[relocs[i].value], "#libc")) {
+                const uint64_t index = relocs[i].value;
+                unsigned char *t = first_stubs + index * FIRST_STUB;
+                if (!first_made[index]) {
+                    first_made[index] = 1;
+                    make_first_call_stub(t, (uint32_t)index, resolved);
+                }
+                value = (uintptr_t)(t + 8);
+            }
             else if (native_libc && bindings[relocs[i].value]) {
                 uint64_t address=bindings[relocs[i].value];
                 if (binding_kinds[relocs[i].value]!=relocs[i].kind || !mapped(segments,ns,address,relocs[i].addend+1)) fail("native export kind/range mismatch");
@@ -967,6 +1028,7 @@ int main(int argc, char **argv) {
     }
     runtime_set_report_hook(loader_report_hook);
     protect(traps, round_page((import_count + 1) * 32), 5);
+    if (first_stubs) protect(first_stubs, round_page((import_count + 1) * FIRST_STUB), 7); /* flags are written */
     protect(image, round_page(size), 0);
     int executable_entry = 0;
     for (uint64_t i = 0; i < ns; ++i) {

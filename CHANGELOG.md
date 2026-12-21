@@ -5,6 +5,11 @@ Each release's section becomes the text of its GitHub release (`tools/release_no
 tagging: a tag without one does not publish. Keep each entry on one line: GitHub shows a line break
 in release text as a break.
 
+## v0.2.6
+
+- **Early beta (pre-release).**
+- Diagnostic build: the log now names each PS4 system function the first time the game calls it, with the time (`Imports: first ...`; `DECEPTION_TRACE_IMPORTS=0` turns it off). This is to find what the title menu's UPLOAD DATA / DOWNLOAD DATA "connect to PlayStation Network?" prompt calls, so the next release can turn them into a Settings entry.
+
 ## v0.2.5
 
 - **Early beta.** First full (non-pre-release) release; expect rough edges.
