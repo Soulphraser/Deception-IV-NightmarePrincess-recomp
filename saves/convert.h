@@ -36,11 +36,12 @@ struct Scan {
 std::filesystem::path Path(const std::string& utf8);
 std::string Utf8(const std::filesystem::path& path);
 
-/// The saves of `platform` under `folder` (searched a few levels deep).
-Scan Find(Platform platform, const std::filesystem::path& folder);
+/// The saves of `platform` in `folder` (searched a few levels deep; by their usual names, else by
+/// their contents), or the one save file `folder` names.
+Scan Find(Platform platform, const std::filesystem::path& source);
 
-/// The platform whose saves `folder` holds, or -1.
-int Detect(const std::filesystem::path& folder);
+/// The platform whose saves `source` (a folder or one save file) holds, or -1.
+int Detect(const std::filesystem::path& source);
 
 /// The PC port's save folder from paths.ini in `release` (the folder of deception.exe), else empty.
 std::filesystem::path PortSaveFolder(const std::filesystem::path& release);

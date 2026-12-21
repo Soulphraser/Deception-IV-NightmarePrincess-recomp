@@ -133,9 +133,24 @@ std::string Utf8(const fs::path& path) {
     return std::string(s.begin(), s.end());
 }
 
-Scan Find(Platform platform, const fs::path& folder) {
+Scan Find(Platform platform, const fs::path& source) {
     Scan scan;
     std::error_code ec;
+    // A save file chosen (or dropped) by itself: recognised by its contents.
+    if (fs::is_regular_file(source, ec)) {
+        const std::vector<char> d = ReadFile(source);
+        for (int k = 0; k < KindCount; ++k) {
+            if (!LooksDecrypted(d, Kind(k))) continue;
+            Item item{Kind(k), source};
+            if (platform == PS3) {
+                item.sfo = ChildNoCase(source.parent_path(), "PARAM.SFO");
+                item.icon = ChildNoCase(source.parent_path(), "ICON0.PNG");
+            }
+            scan.items.push_back(item);
+        }
+        return scan;
+    }
+    const fs::path& folder = source;
     if (!fs::is_directory(folder, ec)) return scan;
     bool have[KindCount] = {};
     const auto add = [&](Item item) {
@@ -187,21 +202,62 @@ Scan Find(Platform platform, const fs::path& folder) {
         default: break;
         }
     }
+    // Renamed files and folders (a copy called "backup", "DATA (1).BIN", an Apollo export): any file
+    // of a save's size whose contents are a decrypted save of that kind, for what is still missing.
+    if (!have[Settings] || !have[Progress]) {
+        for (const fs::path& dir : Folders(folder, 3)) {
+            for (const auto& e : fs::directory_iterator(dir, ec)) {
+                if (!e.is_regular_file(ec)) continue;
+                const uintmax_t size = e.file_size(ec);
+                for (int k = 0; k < KindCount; ++k) {
+                    if (have[k] || size != kSize[k] || !LooksDecrypted(ReadFile(e.path()), Kind(k))) continue;
+                    Item item{Kind(k), e.path()};
+                    if (platform == PS3) {
+                        item.sfo = ChildNoCase(dir, "PARAM.SFO");
+                        item.icon = ChildNoCase(dir, "ICON0.PNG");
+                    }
+                    add(item);
+                }
+            }
+        }
+    }
     std::sort(scan.items.begin(), scan.items.end(), [](const Item& a, const Item& b) { return a.kind > b.kind; });
     std::sort(scan.notes.begin(), scan.notes.end());
     scan.notes.erase(std::unique(scan.notes.begin(), scan.notes.end()), scan.notes.end());
     return scan;
 }
 
-int Detect(const fs::path& folder) {
+// Whether `folder` holds `platform`'s saves under their usual names (not only by contents).
+bool Named(Platform platform, const fs::path& folder) {
+    for (const Item& item : Find(platform, folder).items) {
+        const std::string file = Lower(Utf8(item.data.filename()));
+        const std::string dir = Upper(Utf8(item.data.parent_path().filename()));
+        switch (platform) {
+        case PS3: if (file == "data.bin" && (EndsWith(dir, kPs3Suffix[0]) || EndsWith(dir, kPs3Suffix[1]))) return true; break;
+        case Vita: if (file == kVitaFile[0] || file == kVitaFile[1]) return true; break;
+        default: if (file == std::string(kPs4Dir[0]) + ".dat" || file == std::string(kPs4Dir[1]) + ".dat") return true; break;
+        }
+    }
+    return false;
+}
+
+int Detect(const fs::path& source) {
     std::error_code ec;
+    const fs::path folder = fs::is_regular_file(source, ec) ? source.parent_path() : source;
     if (fs::is_directory(folder / "savedata", ec) || fs::is_regular_file(folder / "paths.ini", ec)) {
         if (!Find(PC, folder).items.empty()) return PC;
     }
     for (const Platform p : {PS3, Vita, PS4}) {
-        if (!Find(p, folder).items.empty()) return p;
+        if (Named(p, folder)) return p;
     }
-    return Find(PC, folder).items.empty() ? -1 : PC;
+    // Renamed files: the console from what lies around them (PARAM.SFO is the PS3's, sce_sys/param.sfo
+    // or sdslot.dat the PS Vita's), else the PS4 (an Apollo export has only the files).
+    if (Find(PS4, source).items.empty()) return -1;
+    for (const fs::path& dir : Folders(folder, 3)) {
+        if (!ChildNoCase(dir, "sdslot.dat").empty() || !ChildNoCase(dir / "sce_sys", "param.sfo").empty()) return Vita;
+        if (!ChildNoCase(dir, "PARAM.SFO").empty() && ChildNoCase(dir, "sce_sys").empty()) return PS3;
+    }
+    return PS4;
 }
 
 fs::path PortSaveFolder(const fs::path& release) {

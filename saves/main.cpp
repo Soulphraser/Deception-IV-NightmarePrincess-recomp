@@ -328,7 +328,7 @@ void Page(SDL_Window* window) {
         std::string found;
         bool ok = !st.scan.items.empty();
         if (st.source.empty()) {
-            found = st.from == saves::PC ? "Your PC port save folder" : "Choose the folder with the decrypted saves";
+            found = st.from == saves::PC ? "Your PC port save folder" : "Choose the folder with the decrypted saves, or drop it here";
             ok = true;
         } else if (!ok) {
             found = std::string("No ") + saves::PlatformNames[st.from] + " saves of the game found here";
