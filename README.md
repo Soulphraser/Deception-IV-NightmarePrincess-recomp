@@ -29,6 +29,12 @@ This requires you to provide a decrypted dump of your own copy of the game. Only
 - **Easy setup:** the same setup window on Windows and Linux. Choose your game and press Install; it can add a desktop shortcut (on Linux, an application menu entry).
 - **Portable:** saves, settings and shader caches stay in the game's folder (nothing in `%APPDATA%`).
 
+### Internal resolution
+
+The same three spots at 1080p, 1440p and 4K, zoomed in. Edges, hair and fine lines get cleaner; the game's textures stay the same. Change it while you play, in Settings > Display.
+
+<img src="res/internal-resolution.png" alt="Close-ups of the game drawn at 1080p, 1440p and 4K, side by side">
+
 ## Why not just use shadPS4?
 
 shadPS4 is a general PS4 emulator, and this project builds on its video core. It is made for this one game, so it can do things a general emulator does not:
