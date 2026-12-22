@@ -7,6 +7,7 @@
 #include <fmt/format.h>
 #include <fmt/ranges.h>
 
+#include "deception_log.h"
 #include "common/assert.h"
 #include "common/debug.h"
 #include "common/types.h"
@@ -179,7 +180,6 @@ Instance::Instance(const Frontend::WindowSystemInfo& window_info, s32 physical_d
     } else {
         physical_device = physical_devices[physical_device_index];
     }
-    std::printf("GPU: using %s\n", physical_device.getProperties().deviceName.data());
 
     available_extensions = GetSupportedExtensions(physical_device);
     format_properties = GetFormatProperties(physical_device);
@@ -193,6 +193,9 @@ Instance::Instance(const Frontend::WindowSystemInfo& window_info, s32 physical_d
 
     CreateDevice();
     CollectPhysicalMemoryInfo();
+    std::printf("GPU: using %s, driver %s, Vulkan %u.%u, %.1f GB video memory free\n", properties.deviceName.data(),
+                GetDriverVersionName().c_str(), VK_VERSION_MAJOR(properties.apiVersion),
+                VK_VERSION_MINOR(properties.apiVersion), double(GetDeviceMemoryBudgetNow()) / 1073741824.0);
     CollectImageFormatInfo();
     CollectToolingInfo();
 }
@@ -302,7 +305,9 @@ bool Instance::CreateDevice() {
             return true;
         }
 
-        LOG_WARNING(Render_Vulkan, "Extension {} unavailable.", extension);
+        if (DeceptionLog::Verbose()) { // deception: every GPU lacks some; none is an error
+            LOG_WARNING(Render_Vulkan, "Extension {} unavailable.", extension);
+        }
         return false;
     };
 
@@ -858,6 +863,9 @@ void Instance::CollectImageFormatInfo() {
              supports_block_texel_view ? "Yes" : "No");
 
     // Check and log format support details.
+    if (!DeceptionLog::Verbose()) { // deception: a dozen lines on every GPU, for formats the game doesn't use
+        return;
+    }
     for (const auto& format : LiverpoolToVK::SurfaceFormats()) {
         if (!IsFormatSupported(format.vk_format, format.flags)) {
             LOG_WARNING(Render_Vulkan,

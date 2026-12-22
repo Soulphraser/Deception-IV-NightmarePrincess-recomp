@@ -96,7 +96,7 @@ static void note_call(int kind, uint64_t start) {
     ++slow_calls[kind];
     if (us>slow_max_us[kind]) slow_max_us[kind]=us;
     if (__atomic_fetch_add(&slow_shown,1,__ATOMIC_RELAXED)<20)
-        printf("Runtime: slow pad %s %.1f ms at %.3f s\n",names[kind],us/1e3,(start-__atomic_load_n(&slow_epoch,__ATOMIC_RELAXED))/1e6);
+        printf("Runtime: slow pad %s %.1f ms at %.3f s\n",names[kind],us/1e3,(double)(int64_t)(start-__atomic_load_n(&slow_epoch,__ATOMIC_RELAXED))/1e6);
 }
 static uint8_t axis(int16_t v) { int x=(v+32768)>>8; return (uint8_t)(x<0 ? 0 : x>255 ? 255 : x); }
 /* settings.ini stick_deadzone: a stick within `percent` of its centre is centred, and what is left of

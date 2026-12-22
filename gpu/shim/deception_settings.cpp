@@ -59,6 +59,8 @@ void Set(Values& v, const std::string& key, const std::string& value) {
         // dropped on the next save.
     } else if (key == "skip_intro") {
         v.skip_intro = Truthy(value);
+    } else if (key == "log_detail") {
+        v.log_detail = Truthy(value);
     } else if (key == "sharpening") {
         v.sharpening = Truthy(value);
     } else if (key == "sharpness") {
@@ -241,6 +243,12 @@ Values& Get() {
     return values;
 }
 
+std::vector<std::pair<std::string, std::string>> Current() {
+    auto keys = DisplayKeys();
+    keys.emplace_back("skip_intro", Get().skip_intro ? "1" : "0");
+    return keys;
+}
+
 void Load() {
     auto& v = Get();
     const char* path = ReadPath();
@@ -289,6 +297,13 @@ void Load() {
         if (const char* value = std::getenv(env); value && value[0]) {
             Set(v, key, value);
         }
+    }
+    if (v.log_detail && !std::getenv("DECEPTION_VERBOSE")) {
+#ifdef _WIN32
+        _putenv_s("DECEPTION_VERBOSE", "1");
+#else
+        setenv("DECEPTION_VERBOSE", "1", 1);
+#endif
     }
     v.startup_monitor = v.monitor;
     v.startup_anisotropy = v.anisotropy;

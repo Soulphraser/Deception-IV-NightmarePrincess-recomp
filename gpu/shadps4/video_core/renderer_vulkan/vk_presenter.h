@@ -104,6 +104,9 @@ public:
 private:
     Frame* GetRenderFrame();
 
+    /// deception: saves `picture` (readable by fragment shaders) at its own size.
+    void Screenshot(vk::CommandBuffer cmdbuf, vk::ImageView picture, vk::Extent2D size);
+
     void RecreateFrame(Frame* frame, u32 width, u32 height);
 
     void SetExpectedGameSize(s32 width, s32 height);
@@ -118,6 +121,7 @@ private:
     HostPasses::PostProcessingPass::Settings pp_settings{};
     HostPasses::PostProcessingPass pp_pass;
     HostPasses::RcasPass rcas_pass; ///< deception: sharpening (DeceptionSettings::sharpening)
+    HostPasses::RcasPass shot_rcas_pass; ///< deception: the same for Screenshot()
     HostPasses::FxaaPass fxaa_pass; ///< deception: anti-aliasing (DeceptionSettings::anti_aliasing)
     HostPasses::SmaaPass smaa_pass; ///< deception: anti-aliasing=smaa
     AmdGpu::Liverpool* liverpool;

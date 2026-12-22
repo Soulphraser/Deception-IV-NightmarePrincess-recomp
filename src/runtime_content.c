@@ -36,7 +36,7 @@ static ABI int32_t module_load(uint16_t id) {
     if (module_refs[id]==UINT32_MAX) { fputs("STOP: module reference overflow\n",stderr); exit(21); }
     ++module_refs[id];
     if (id==0xb4) { refs=module_refs[id]; printf("Runtime: AppContent host provider loaded; references=%u\n",refs); }
-    else printf("Runtime: system module 0x%x loaded (host implementation)\n",id);
+    else if (runtime_verbose()) printf("Runtime: system module 0x%x loaded (host implementation)\n",id);
     return 0;
 }
 static ABI int32_t module_loaded(uint16_t id) {
@@ -125,7 +125,8 @@ static void scan_addons(void) {
     scan_folder(path);
     if (extra_dir[0]) scan_folder(extra_dir);
     qsort(addons,addon_count,sizeof(*addons),addon_order);
-    for (unsigned i=0;i<addon_count;++i) printf("Runtime: add-on %s installed (%s)\n",addons[i].label,addons[i].folder);
+    printf("Runtime: %u add-ons installed\n",addon_count);
+    if (runtime_verbose()) for (unsigned i=0;i<addon_count;++i) printf("Runtime: add-on %s installed (%s)\n",addons[i].label,addons[i].folder);
 }
 /* sceAppContentGetAddcontInfo(service, label, info): the one add-on of `label` (17-byte
  * entitlement label) in the list's form, or DRM_NO_ENTITLEMENT when no folder has that label.
@@ -159,7 +160,7 @@ static ABI int32_t addon_mount(uint32_t service,const char *label,char *mount) {
         char point[16]; snprintf(point,sizeof(point),"/addcont%u",i);
         if (runtime_file_mount(point,addons[i].folder)) return PARAMETER;
         memset(mount,0,16); memcpy(mount,point,strlen(point));
-        printf("Runtime: add-on %s mounted at %s\n",addons[i].label,point);
+        if (runtime_verbose()) printf("Runtime: add-on %s mounted at %s\n",addons[i].label,point);
         return 0;
     }
     return NO_ENTITLEMENT;

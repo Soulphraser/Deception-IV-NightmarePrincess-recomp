@@ -55,7 +55,12 @@ python run.py --timeout 20
 - Every `settings.ini` key has an environment variable that overrides it, named in
   `settings.example.ini`. A variable left set in a shell keeps overriding the panel:
   `DECEPTION_VBLANK_HZ` prints a warning at start for that reason.
-- `DECEPTION_VERBOSE=1` logs every routine event (threads, semaphores, memory maps, module loads).
+- `DECEPTION_VERBOSE=1` (`log_detail=1` in settings.ini; `run.py` sets it) logs every routine event
+  (threads, semaphores, memory maps, module loads, add-ons, audio levels) and the counters at the end.
+  Without it the log holds what a report needs (`gpu/shim/deception_log.cpp`): the PC, driver and
+  settings, then with the time of day each changed setting, the size the game is drawn at and shown at
+  (`Picture:`), screenshots, a `Status:` line a minute and how the session ended. The last session's log
+  stays as `deception-previous.log`.
   `run.py` and the debug package's `diagnose/start.bat` turn it on.
 - Hang dump: once a frame has been shown, a picture held for `DECEPTION_HANG_DUMP` seconds (default 20,
   `0` turns it off) logs every thread's name, CPU time and frames (`Hang:` lines, innermost first).

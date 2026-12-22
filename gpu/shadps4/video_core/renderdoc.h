@@ -44,6 +44,14 @@ void RequestScreenshot(ScreenshotRequest request);
 /// Atomically consumes and returns pending "game only" screenshot request counter.
 u32 ConsumeGameOnlyScreenshotRequests();
 
+/// deception: the same, once the requests have waited too long for a new game frame (PrepareFrame
+/// takes them otherwise): the last frame is saved as it is shown.
+u32 ConsumeStaleScreenshotRequests();
+
+/// deception: screenshots being written, so the game doesn't close in the middle of one.
+void ScreenshotSaving(bool start);
+bool AnyScreenshotSaving();
+
 /// Atomically consumes and returns pending "with overlays" screenshot request counter.
 u32 ConsumeWithOverlaysScreenshotRequests();
 

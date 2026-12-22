@@ -167,7 +167,7 @@ static int track_peaks(Port *p, const void *data) {
     if (loudest>0.001f) ++p->audible_buffers;
     if (loudest>p->session_peak) p->session_peak=loudest;
     ++p->data_buffers;
-    if (p->peak_reports>=PEAK_REPORTS) return 0;
+    if (!runtime_verbose() || p->peak_reports>=PEAK_REPORTS) return 0;
     return ++p->peak_buffers>=PEAK_INTERVAL;
 }
 static void report_peaks(Port *p, int id) {

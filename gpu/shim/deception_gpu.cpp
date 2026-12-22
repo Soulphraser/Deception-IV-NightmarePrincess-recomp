@@ -3,6 +3,7 @@
 #include "deception_icons.h"
 #include "deception_overlay.h"
 #include "deception_png.h"
+#include "deception_log.h"
 #include "deception_settings.h"
 #include "deception_graphics.h"
 #include "deception_copy.h"
@@ -252,6 +253,7 @@ bool DeceptionWaitForVblank() {
 
 extern "C" int deception_gpu_init(const DeceptionGpuConfig* config) {
     DeceptionSettings::Load();
+    DeceptionLog::Start();
     if (config->user_dir && DeceptionSettings::Get().save_backups) DeceptionBackup::Run(config->user_dir);
     g_sdk_version = config->sdk_version;
 #ifdef _WIN32
@@ -277,7 +279,9 @@ extern "C" int deception_gpu_init(const DeceptionGpuConfig* config) {
         }
         LOG_INFO(Frontend, "Window closed by user");
         DeceptionSettings::SaveDisplayIfChanged();
-        runtime_report();
+        for (int i = 0; i < 100 && VideoCore::AnyScreenshotSaving(); ++i) SDL_Delay(50);
+        DeceptionLog::End();
+        if (DeceptionLog::Verbose()) runtime_report();
         std::fflush(stdout);
         std::_Exit(0);
     });
@@ -380,6 +384,11 @@ int* PS4_SYSV_ABI __Error() {
 namespace VideoCore {
 namespace {
 std::atomic<u32> screenshot_requests{0};
+std::atomic<s32> screenshots_saving{0};
+std::atomic<s64> screenshot_asked_ms{0};
+s64 SteadyMs() {
+    return std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now().time_since_epoch()).count();
+}
 }
 void LoadRenderDoc() {}
 void StartCapture() {}
@@ -389,13 +398,20 @@ void SetOutputDir(const std::filesystem::path&, const std::string&) {}
 bool IsRenderDocLoaded() { return false; }
 void RequestScreenshot(ScreenshotRequest request) {
     if (request != ScreenshotRequest::None) {
-        screenshot_requests.fetch_add(1, std::memory_order_relaxed);
+        screenshot_asked_ms = SteadyMs();
+        screenshot_requests.fetch_add(1, std::memory_order_release);
         DeceptionOverlay::FlashScreenshot();
     }
 }
 u32 ConsumeGameOnlyScreenshotRequests() {
     return screenshot_requests.exchange(0, std::memory_order_acq_rel);
 }
+u32 ConsumeStaleScreenshotRequests() {
+    if (screenshot_requests.load(std::memory_order_acquire) == 0 || SteadyMs() - screenshot_asked_ms < 2000) return 0;
+    return ConsumeGameOnlyScreenshotRequests();
+}
+void ScreenshotSaving(bool start) { screenshots_saving += start ? 1 : -1; }
+bool AnyScreenshotSaving() { return screenshots_saving != 0; }
 u32 ConsumeWithOverlaysScreenshotRequests() { return 0; }
 ScreenshotRequests ConsumeScreenshotRequests() {
     return {.game_only_count = ConsumeGameOnlyScreenshotRequests(), .with_overlays_count = 0};

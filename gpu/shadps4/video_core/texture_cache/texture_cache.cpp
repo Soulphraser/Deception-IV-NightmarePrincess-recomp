@@ -1767,10 +1767,10 @@ void TextureCache::GarbageCollectImages() {
         configure(true);
         lru_cache.ForEachItemBelow(gc_tick - ticks_to_destroy, clean_up);
     }
-    // deception: evictions under memory pressure, at most every 5 s (DECEPTION_FRAME_STATS or not).
+    // deception: evictions under memory pressure, at most once a minute.
     if (pressured || gc_downloads != 0) {
         const auto now = std::chrono::steady_clock::now();
-        if (now - gc_report_time >= std::chrono::seconds(5)) {
+        if (now - gc_report_time >= std::chrono::seconds(60)) {
             std::printf("Texture cache: memory pressure, %llu of %llu MiB (critical %llu): "
                         "%llu images evicted, %llu written back since the last report\n",
                         (unsigned long long)(total_used_memory >> 20),

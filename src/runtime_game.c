@@ -16,7 +16,7 @@
 
 /* eboot.bin builds the runner has been run with. */
 static const struct { const char *sha256, *version; } known_builds[]={
-    {"",""},
+    {"672a112880e0b49a795dbcace1881c05067bb893cfb94b02a15a6ff139d3da21","1.01"},
 };
 
 /* "source_sha256" from analysis.json in the folder of `image_path`. */

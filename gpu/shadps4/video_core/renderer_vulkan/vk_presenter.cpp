@@ -15,6 +15,7 @@
 #include "deception_icons.h"
 #include "deception_overlay.h"
 #include "deception_graphics.h"
+#include "deception_log.h"
 #include "deception_settings.h"
 #include "video_core/renderer_vulkan/vk_presenter.h"
 #include "video_core/renderer_vulkan/vk_warmup_inbox.h"
@@ -273,47 +274,52 @@ void CaptureScreenshot(const Instance& instance, Scheduler& scheduler, vk::Comma
             DeceptionOverlay::ShowNotice("Screenshot failed: unsupported image format");
             return;
         }
-        size_t png_size = 0;
-        void* png = tdefl_write_image_to_png_file_in_memory_ex(rgba.data(), int(width), int(height), 4,
-                                                               &png_size, 6, MZ_FALSE);
-        bool saved = false;
-        if (png) {
-#ifdef _WIN32
-            FILE* f = _wfopen(path.wstring().c_str(), L"wb"); // the user folder may not be ASCII
-#else
-            FILE* f = std::fopen(path.c_str(), "wb");
-#endif
-            if (f) {
-                saved = std::fwrite(png, 1, png_size, f) == png_size;
-                saved = std::fclose(f) == 0 && saved;
-            }
-            mz_free(png);
-        }
-        if (saved) {
-            std::printf("Screenshot: %s (%ux%u)\n", Common::FS::PathToUTF8String(path).c_str(), width, height);
-            // The card's picture: 320 pixels wide, each the average of the ones it covers.
-            DeceptionPng::Image small;
-            small.width = int(std::min(width, 320u));
-            small.height = int(std::max(1u, height * u32(small.width) / width));
-            small.rgba.resize(size_t(small.width) * small.height * 4);
-            for (u32 y = 0; y < u32(small.height); ++y) {
-                const u32 y0 = y * height / small.height, y1 = std::max(y0 + 1, (y + 1) * height / small.height);
-                for (u32 x = 0; x < u32(small.width); ++x) {
-                    const u32 x0 = x * width / small.width, x1 = std::max(x0 + 1, (x + 1) * width / small.width);
-                    u32 sum[3] = {};
-                    for (u32 sy = y0; sy < y1; ++sy)
-                        for (u32 sx = x0; sx < x1; ++sx)
-                            for (u32 c = 0; c < 3; ++c) sum[c] += rgba[(size_t(sy) * width + sx) * 4 + c];
-                    u8* to = &small.rgba[(size_t(y) * small.width + x) * 4];
-                    for (u32 c = 0; c < 3; ++c) to[c] = u8(sum[c] / ((y1 - y0) * (x1 - x0)));
-                    to[3] = 255;
+        // A 4K picture takes a second to compress: on a thread of its own, the GPU's work goes on.
+        VideoCore::ScreenshotSaving(true);
+        std::thread([rgba = std::move(rgba), width, height, path] {
+            size_t png_size = 0;
+            void* png = tdefl_write_image_to_png_file_in_memory_ex(rgba.data(), int(width), int(height), 4,
+                                                                   &png_size, 6, MZ_FALSE);
+            bool saved = false;
+            if (png) {
+    #ifdef _WIN32
+                FILE* f = _wfopen(path.wstring().c_str(), L"wb"); // the user folder may not be ASCII
+    #else
+                FILE* f = std::fopen(path.c_str(), "wb");
+    #endif
+                if (f) {
+                    saved = std::fwrite(png, 1, png_size, f) == png_size;
+                    saved = std::fclose(f) == 0 && saved;
                 }
+                mz_free(png);
             }
-            DeceptionOverlay::ShowScreenshot(std::move(small), Common::FS::PathToUTF8String(path.filename()));
-        } else {
-            LOG_ERROR(Render_Vulkan, "Screenshot: cannot write {}", Common::FS::PathToUTF8String(path));
-            DeceptionOverlay::ShowNotice("Screenshot failed: cannot write the file");
-        }
+            if (saved) {
+                std::printf("%s Screenshot: %s (%ux%u)\n", DeceptionLog::Time().c_str(), Common::FS::PathToUTF8String(path).c_str(), width, height);
+                // The card's picture: 320 pixels wide, each the average of the ones it covers.
+                DeceptionPng::Image small;
+                small.width = int(std::min(width, 320u));
+                small.height = int(std::max(1u, height * u32(small.width) / width));
+                small.rgba.resize(size_t(small.width) * small.height * 4);
+                for (u32 y = 0; y < u32(small.height); ++y) {
+                    const u32 y0 = y * height / small.height, y1 = std::max(y0 + 1, (y + 1) * height / small.height);
+                    for (u32 x = 0; x < u32(small.width); ++x) {
+                        const u32 x0 = x * width / small.width, x1 = std::max(x0 + 1, (x + 1) * width / small.width);
+                        u32 sum[3] = {};
+                        for (u32 sy = y0; sy < y1; ++sy)
+                            for (u32 sx = x0; sx < x1; ++sx)
+                                for (u32 c = 0; c < 3; ++c) sum[c] += rgba[(size_t(sy) * width + sx) * 4 + c];
+                        u8* to = &small.rgba[(size_t(y) * small.width + x) * 4];
+                        for (u32 c = 0; c < 3; ++c) to[c] = u8(sum[c] / ((y1 - y0) * (x1 - x0)));
+                        to[3] = 255;
+                    }
+                }
+                DeceptionOverlay::ShowScreenshot(std::move(small), Common::FS::PathToUTF8String(path.filename()));
+            } else {
+                LOG_ERROR(Render_Vulkan, "Screenshot: cannot write {}", Common::FS::PathToUTF8String(path));
+                DeceptionOverlay::ShowNotice("Screenshot failed: cannot write the file");
+            }
+            VideoCore::ScreenshotSaving(false);
+        }).detach();
     });
 }
 
@@ -397,6 +403,7 @@ Presenter::Presenter(Frontend::WindowSDL& window_, AmdGpu::Liverpool* liverpool_
 
     pp_pass.Create(device, swapchain.GetSurfaceFormat().format);
     rcas_pass.Create(device, instance.GetAllocator(), swapchain.GetSurfaceFormat().format);
+    shot_rcas_pass.Create(device, instance.GetAllocator(), swapchain.GetSurfaceFormat().format);
     fxaa_pass.Create(device, instance.GetAllocator());
     smaa_pass.Create(device, instance.GetAllocator());
     DeceptionOverlay::Init(instance, swapchain.GetSurfaceFormat().format, num_images);
@@ -647,6 +654,42 @@ static void DumpRaw(const Instance& instance, Scheduler& scheduler, vk::CommandB
     });
 }
 
+// deception: F12: the picture once more at the size the game is drawn at (internal_resolution),
+// whatever the window's, with the same anti-aliasing, colours and sharpening.
+void Presenter::Screenshot(vk::CommandBuffer cmdbuf, vk::ImageView picture, vk::Extent2D size) {
+    Frame shot{};
+    RecreateFrame(&shot, size.width, size.height);
+    vk::ImageMemoryBarrier2 barrier{
+        .srcStageMask = vk::PipelineStageFlagBits2::eAllCommands,
+        .srcAccessMask = vk::AccessFlagBits2::eMemoryWrite,
+        .dstStageMask = vk::PipelineStageFlagBits2::eColorAttachmentOutput,
+        .dstAccessMask = vk::AccessFlagBits2::eColorAttachmentWrite,
+        .oldLayout = vk::ImageLayout::eUndefined,
+        .newLayout = vk::ImageLayout::eColorAttachmentOptimal,
+        .image = shot.image,
+        .subresourceRange{vk::ImageAspectFlagBits::eColor, 0, 1, 0, 1},
+    };
+    cmdbuf.pipelineBarrier2({.imageMemoryBarrierCount = 1, .pImageMemoryBarriers = &barrier});
+    const auto& display = DeceptionSettings::Get();
+    if (display.sharpening.load(std::memory_order_relaxed)) {
+        pp_pass.Render(cmdbuf, picture, size, shot_rcas_pass.Input(cmdbuf, draw_scheduler, shot), pp_settings);
+        shot_rcas_pass.Render(cmdbuf, shot, float(display.sharpness.load(std::memory_order_relaxed)) / 100.0f);
+    } else {
+        pp_pass.Render(cmdbuf, picture, size, shot, pp_settings);
+    }
+    barrier.srcStageMask = vk::PipelineStageFlagBits2::eAllCommands;
+    barrier.dstStageMask = vk::PipelineStageFlagBits2::eTransfer;
+    barrier.dstAccessMask = vk::AccessFlagBits2::eTransferRead;
+    barrier.oldLayout = vk::ImageLayout::eGeneral;
+    barrier.newLayout = vk::ImageLayout::eTransferSrcOptimal;
+    cmdbuf.pipelineBarrier2({.imageMemoryBarrierCount = 1, .pImageMemoryBarriers = &barrier});
+    CaptureScreenshot(instance, draw_scheduler, cmdbuf, shot);
+    draw_scheduler.DeferOperation([device = instance.GetDevice(), allocator = instance.GetAllocator(), shot] {
+        device.destroyImageView(shot.image_view);
+        vmaDestroyImage(allocator, shot.image, shot.allocation);
+    });
+}
+
 Frame* Presenter::PrepareFrame(const Libraries::VideoOut::BufferAttributeGroup& attribute,
                                VAddr cpu_address) {
     // deception: DECEPTION_FRAME_DUMP_TRIGGER=<file>: when the file exists it is removed and this frame's
@@ -775,6 +818,18 @@ Frame* Presenter::PrepareFrame(const Libraries::VideoOut::BufferAttributeGroup& 
         rcas_pass.Render(cmdbuf, *frame, float(display.sharpness.load(std::memory_order_relaxed)) / 100.0f);
     } else {
         pp_pass.Render(cmdbuf, image_view, image_size, *frame, pp_settings);
+    }
+    DeceptionLog::NotePicture({.drawn_width = image_size.width,
+                               .drawn_height = image_size.height,
+                               .shown_width = frame->width,
+                               .shown_height = frame->height,
+                               .anti_aliasing = anti_aliasing,
+                               .upscaling = display.upscaling.load(std::memory_order_relaxed),
+                               .sharpness = display.sharpening.load(std::memory_order_relaxed)
+                                                ? display.sharpness.load(std::memory_order_relaxed)
+                                                : 0});
+    if (VideoCore::ConsumeGameOnlyScreenshotRequests() != 0) {
+        Screenshot(cmdbuf, image_view, image_size);
     }
     if (frame_dump) {
         // The presented image as the swapchain blit reads it (General after the pass).
@@ -1042,7 +1097,7 @@ void Presenter::Present(Frame* frame, bool is_reusing_frame, bool is_game_frame)
                          vk::ImageLayout::eTransferDstOptimal,
                          MakeImageBlitFit(frame->width, frame->height, extent.width, extent.height),
                          vk::Filter::eLinear);
-        if (VideoCore::ConsumeGameOnlyScreenshotRequests() != 0) {
+        if (VideoCore::ConsumeStaleScreenshotRequests() != 0) {
             CaptureScreenshot(instance, scheduler, cmdbuf, *frame);
         }
         if (is_game_frame && !is_reusing_frame && DeceptionOverlay::SplashWaiting()) {
@@ -1120,6 +1175,9 @@ void Presenter::Present(Frame* frame, bool is_reusing_frame, bool is_game_frame)
     free_frame();
     if (!is_reusing_frame && is_game_frame) {
         DeceptionOverlay::NoteGameFrame();
+        if (DeceptionLog::NoteFrame()) {
+            DeceptionLog::Status(instance.GetDeviceMemoryUsage(), instance.GetDeviceMemoryBudgetNow());
+        }
         DebugState.IncFlipFrameNum();
     }
 }

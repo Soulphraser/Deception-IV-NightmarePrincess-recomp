@@ -5,6 +5,8 @@
 
 #include <algorithm>
 #include <atomic>
+#include <string>
+#include <utility>
 #include <cmath>
 #include <cstdio>
 #include <string>
@@ -158,6 +160,8 @@ struct Values {
     std::atomic<int> fullscreen_width{0}, fullscreen_height{0};
     /// Start at "Press ANY button", without the logos and the autosave notice (src/runtime_game.c).
     bool skip_intro = true;
+    /// Log routine events and every counter too (key log_detail): Load() turns DECEPTION_VERBOSE on.
+    bool log_detail = false;
     /// Speaker layout of the game's audio (AudioChannels), read when the game opens its ports.
     std::atomic<int> audio_channels{AudioChannelsAuto};
     /// FSR 1 RCAS sharpening of the picture as the window shows it (key sharpening,
@@ -206,6 +210,9 @@ struct Values {
 };
 
 Values& Get();
+
+/// Every setting as settings.ini spells it, for the log.
+std::vector<std::pair<std::string, std::string>> Current();
 
 /// Lines the game's full-size passes draw with, for the renderer.
 inline int InternalLines() {

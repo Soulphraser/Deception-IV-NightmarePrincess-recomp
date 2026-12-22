@@ -207,7 +207,9 @@ static void report_crash(const char *log_dir, unsigned long code) {
     make_dirs(log_dir);
     FILE *log = fopen(log_path, "a");
     if (log) {
-        fprintf(log, "Launcher: the game ended with exit code %lu (0x%08lx)%s%s\n", code, code, meaning[0] ? ": " : "", meaning);
+        char clock[16];
+        strftime(clock, sizeof clock, "[%H:%M:%S]", &local);
+        fprintf(log, "%s Launcher: the game ended with exit code %lu (0x%08lx)%s%s\n", clock, code, code, meaning[0] ? ": " : "", meaning);
         fclose(log);
     }
     snprintf(crash, sizeof crash, "%s" SEP "crash-%s.log", log_dir, stamp);
@@ -391,6 +393,14 @@ int launch_from_paths_ini(int *argc, char ***argv) {
             if (!quiet_exit(code)) report_crash(log_dir, code);
             exit((int)code);
         }
+        /* The last session's log stays as deception-previous.log: what a player reports is often
+         * noticed only after the next start. */
+        char previous[PATH_CHARS];
+        snprintf(previous, sizeof previous, "%s" SEP "deception-previous.log", log_dir);
+        if (exists(log_path)) {
+            remove(previous);
+            rename(log_path, previous);
+        }
         FILE *log = make_dirs(log_dir) ? fopen(log_path, "w") : NULL;
         if (log) {
             fclose(log);
@@ -425,6 +435,10 @@ int launch_from_paths_ini(int *argc, char ***argv) {
     for (int i = 1; i < *argc && count < (int)(sizeof args / sizeof *args) - 1; ++i)
         if (strcmp((*argv)[i], "--console")) args[count++] = (*argv)[i];
     args[count] = NULL;
+    char started[32];
+    time_t now = time(NULL);
+    strftime(started, sizeof started, "%Y-%m-%d %H:%M:%S", localtime(&now));
+    printf("Log: %s, %s\n", current, started);
     printf("Launch: %s (%s)\nLaunch: game %s\nLaunch: save %s\nLaunch: cache %s\n", ini, current, game, save, cache);
     if (update[0]) printf("Launch: update %s\n", update);
     if (dlc[0]) printf("Launch: dlc %s\n", dlc);

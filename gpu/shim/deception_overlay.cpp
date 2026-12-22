@@ -20,6 +20,7 @@
 
 #include <SDL3/SDL.h>
 #include "deception_graphics.h"
+#include "deception_log.h"
 #include "deception_settings.h"
 #include "imgui.h"
 #include "imgui_internal.h" // RegisterUserTexture (save pictures)
@@ -587,7 +588,7 @@ DisplayRowText DisplayRowAt(int row) {
                 "backups folder beside your saves."};
     case RowScreenshot:
         return {"Take a screenshot", "F12",
-                "Saves the game's picture to the screenshots folder beside your saves. F12 does it at any time.", false};
+                "Saves the game's picture, at the internal resolution, to the screenshots folder beside your saves. F12 does it at any time.", false};
     case RowInternal: {
         int at = 0;
         for (int i = 0; i < DeceptionSettings::InternalResolutionCount; ++i) {
@@ -1537,7 +1538,13 @@ void FpsCounter() {
     ImGui::Begin("##fps_counter", nullptr,
                  ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoInputs |
                      ImGuiWindowFlags_NoNav | ImGuiWindowFlags_NoFocusOnAppearing);
-    ImGui::Text("%.0f FPS  %.1f ms", fps_value, fps_frame_ms);
+    u32 width, height;
+    DeceptionLog::Drawn(width, height);
+    if (width) {
+        ImGui::Text("%.0f FPS  %.1f ms  %u x %u", fps_value, fps_frame_ms, width, height);
+    } else {
+        ImGui::Text("%.0f FPS  %.1f ms", fps_value, fps_frame_ms);
+    }
     ImGui::End();
 }
 

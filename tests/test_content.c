@@ -18,6 +18,7 @@ int runtime_file_mount(const char *guest,const char *host) {
     ++mount_calls; return 0;
 }
 void runtime_file_unmount(const char *guest) { (void)guest; }
+int runtime_verbose(void) { return 0; }
 
 static void folder(const char *path) { assert(!mkdir(path,0755) || errno==EEXIST); }
 static void file(const char *path) { FILE *f=fopen(path,"wb"); assert(f); fputs("x",f); fclose(f); }

@@ -129,11 +129,11 @@ All three console versions write the same save files, so your progress carries o
 - upscaling: bilinear (default) or AMD FSR 1 EASU, for screens bigger than the internal resolution, applied at once;
 - anti-aliasing: off (default), FXAA or SMAA, applied at once; **F8** goes through them over the game, to compare;
 - anisotropic filtering: the game's own (default), 2x, 4x, 8x or 16x, applied at the next start;
-- FPS counter in the top-left corner; **F3** also switches it;
+- FPS counter in the top-left corner, with the resolution the game is drawn at; **F3** also switches it;
 - picture: brightness, contrast, saturation and how strong the sharpening is;
 - audio: volume, silence while another window is in front, speakers and the trophy sound;
 - controls: button symbols (Automatic follows the controller; or PlayStation, Xbox, Steam Deck, Nintendo Switch), stick deadzone and vibration strength. The symbols only change what is drawn: every button keeps its place;
-- extras: Trophies, a screenshot (**F12**; PNG files in the `screenshots` folder beside your saves) and save backups. With backups on (the default), a start that finds new saves copies them to `backups` beside your saves first; the last 10 are kept.
+- extras: Trophies, a screenshot (**F12**; PNG files in the `screenshots` folder beside your saves, at the internal resolution whatever the window's size) and save backups. With backups on (the default), a start that finds new saves copies them to `backups` beside your saves first; the last 10 are kept.
 
 ### Frame rate
 
@@ -174,7 +174,7 @@ clicks the touchpad. The keyboard works alongside a gamepad:
 
 ## When something goes wrong
 
-The game logs to `deception.log` in the `log` folder of your save folder. If it closes by itself, it
+The game logs to `deception.log` in the `log` folder of your save folder: your PC and settings, the resolution the game is drawn at, a status line every minute and any errors. The session before stays as `deception-previous.log`, and `log_detail=1` in `settings.ini` logs much more. If it closes by itself, it
 says so and keeps that log as `crash-<date>-<time>.log` in the same folder; attach that file when
 you report the problem. If the picture freezes, leave the game running for half a minute before
 closing it: after 20 seconds without a new frame it writes what every thread is doing to the log.

@@ -5,6 +5,14 @@ Each release's section becomes the text of its GitHub release (`tools/release_no
 tagging: a tag without one does not publish. Keep each entry on one line: GitHub shows a line break
 in release text as a break.
 
+## v0.3.2
+
+- **Test build (pre-release).**
+- **Screenshots at the internal resolution:** F12 now saves the picture at the size the game is drawn at, whatever the window's size. With 4K chosen, that is a real 3840 x 2160 picture.
+- **FPS counter (F3):** also shows the resolution the game is drawn at.
+- **A better log:** `deception.log` now says what a problem report needs: your PC, graphics driver and settings, each setting you change, the resolution the game is drawn and shown at, a status line every minute (frame rate, slow frames, video memory), and how the session ended, with the time of day. The long lists nobody needed are gone; `log_detail=1` in `settings.ini` brings them back.
+- The log of the session before is kept as `deception-previous.log`.
+
 ## v0.3.1
 
 - **Test build (pre-release).**
