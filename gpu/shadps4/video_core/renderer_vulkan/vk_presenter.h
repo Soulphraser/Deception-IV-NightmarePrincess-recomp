@@ -9,6 +9,7 @@
 #include "core/libraries/videoout/buffer.h"
 #include "video_core/renderer_vulkan/host_passes/pp_pass.h"
 #include "video_core/renderer_vulkan/host_passes/fxaa_pass.h"
+#include "video_core/renderer_vulkan/host_passes/smaa_pass.h"
 #include "video_core/renderer_vulkan/host_passes/rcas_pass.h"
 #include "video_core/renderer_vulkan/vk_instance.h"
 #include "video_core/renderer_vulkan/vk_runtime.h"
@@ -118,6 +119,7 @@ private:
     HostPasses::PostProcessingPass pp_pass;
     HostPasses::RcasPass rcas_pass; ///< deception: sharpening (DeceptionSettings::sharpening)
     HostPasses::FxaaPass fxaa_pass; ///< deception: anti-aliasing (DeceptionSettings::anti_aliasing)
+    HostPasses::SmaaPass smaa_pass; ///< deception: anti-aliasing=smaa
     AmdGpu::Liverpool* liverpool;
     Scheduler draw_scheduler;
     u64 previous_frame_tick = 0; ///< deception: one frame in flight (PrepareFrame)

@@ -5,6 +5,12 @@ Each release's section becomes the text of its GitHub release (`tools/release_no
 tagging: a tag without one does not publish. Keep each entry on one line: GitHub shows a line break
 in release text as a break.
 
+## v0.2.8
+
+- **Early beta (pre-release).**
+- New: SMAA anti-aliasing (`anti_aliasing=smaa`, or Anti-aliasing on the Display Settings page). It finds edges more accurately than FXAA and blurs textures and text less. Like FXAA it works on the game's 1080p picture before it is scaled, so the change is clearest on long straight edges (pillars, railings, weapons).
+- **F8** now goes through Off, FXAA and SMAA, with a notice.
+
 ## v0.2.7
 
 - **Early beta (pre-release).**

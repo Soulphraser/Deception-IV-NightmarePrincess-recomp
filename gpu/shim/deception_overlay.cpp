@@ -466,9 +466,12 @@ DisplayRowText DisplayRowAt(int row) {
                 "How the game's 1080p picture is enlarged to a bigger window or screen. AMD FSR 1 keeps edges "
                 "clean and sharp instead of soft. Only changes anything above 1080p. Applies at once."};
     case RowAntiAliasing:
-        return {"Anti-aliasing", s.anti_aliasing == DeceptionSettings::AntiAliasingFxaa ? "FXAA" : "Off",
-                "FXAA smooths jagged edges on the game's picture before it is scaled, menus and text "
-                "included. Applies at once; F8 switches it over the game, to compare."};
+        return {"Anti-aliasing",
+                std::string(DeceptionSettings::AntiAliasingNames[std::clamp(s.anti_aliasing.load(), 0,
+                                                                            DeceptionSettings::AntiAliasingCount - 1)]),
+                "Smooths jagged edges on the game's picture before it is scaled. SMAA finds and blends edges "
+                "more accurately than FXAA and blurs textures and text less. Applies at once; F8 goes through "
+                "Off, FXAA and SMAA over the game, to compare."};
     case RowAnisotropy: {
         const int level = s.anisotropy;
         std::string help = "Keeps textures on floors and walls sharp when seen at an angle. Off keeps the "
@@ -1618,13 +1621,14 @@ bool HandleEvent(const SDL_Event& event) {
         DeceptionSettings::SaveDisplay();
         return true;
     }
-    // F8 turns FXAA on or off over the game itself, to compare (saved at once), as F9 does sharpening.
+    // F8 goes through anti-aliasing Off, FXAA and SMAA over the game itself, to compare (saved at
+    // once), as F9 does sharpening.
     if (event.type == SDL_EVENT_KEY_DOWN && event.key.key == SDLK_F8 && !event.key.repeat && !text_entry_active) {
         auto& s = DeceptionSettings::Get();
-        s.anti_aliasing = s.anti_aliasing == DeceptionSettings::AntiAliasingFxaa ? DeceptionSettings::AntiAliasingOff
-                                                                                 : DeceptionSettings::AntiAliasingFxaa;
+        s.anti_aliasing = (std::clamp(s.anti_aliasing.load(), 0, DeceptionSettings::AntiAliasingCount - 1) + 1) %
+                          DeceptionSettings::AntiAliasingCount;
         DeceptionSettings::SaveDisplay();
-        ShowNotice(s.anti_aliasing == DeceptionSettings::AntiAliasingFxaa ? "Anti-aliasing: FXAA" : "Anti-aliasing: Off", 1500);
+        ShowNotice("Anti-aliasing: " + std::string(DeceptionSettings::AntiAliasingNames[s.anti_aliasing]), 1500);
         return true;
     }
     // F2 opens the Trophies page.

@@ -68,7 +68,7 @@ function(add_host_shader FILENAME SHADER_NAME)
         COMMAND ${CMAKE_COMMAND} -E make_directory ${SHADER_DIR}
         COMMAND ${GLSLANG_COMPILER} --target-env vulkan1.3 -o ${OUT} --vn ${SYMBOL} ${DEFINES} ${SHADER_SRC}/${FILENAME}
         COMMAND ${CMAKE_COMMAND} "-DHEADER_FILE=${OUT}" -P ${SHADER_SRC}/AddShaderHeaderInclude.cmake
-        DEPENDS ${SHADER_SRC}/${FILENAME} VERBATIM)
+        DEPENDS ${SHADER_SRC}/${FILENAME} ${SHADER_SRC}/smaa/SMAA.hlsl VERBATIM)
     set(SHADER_HEADERS ${SHADER_HEADERS} ${OUT} PARENT_SCOPE)
 endfunction()
 add_host_shader(color_to_ms_depth.frag color_to_ms_depth_frag)
@@ -79,6 +79,9 @@ add_host_shader(fs_tri.vert fs_tri_vert)
 add_host_shader(post_process.frag post_process_frag)
 add_host_shader(rcas.frag rcas_frag)
 add_host_shader(fxaa.frag fxaa_frag)
+add_host_shader(smaa.frag smaa_edges_frag SMAA_PASS=0)
+add_host_shader(smaa.frag smaa_weights_frag SMAA_PASS=1)
+add_host_shader(smaa.frag smaa_blend_frag SMAA_PASS=2)
 add_host_shader(buffer_multi_copy.comp buffer_multi_copy_comp)
 add_host_shader(depth_resample.frag depth_resample_frag)
 add_host_shader(depth_resample.frag depth_stencil_resample_frag HAS_STENCIL=1)
@@ -154,6 +157,7 @@ target_compile_options(deception_gpu PRIVATE -Wno-deprecated-declarations -Wno-m
 target_link_libraries(deception_gpu PUBLIC Vulkan::Headers fmt::fmt Boost::headers magic_enum::magic_enum
     tsl::robin_map GPUOpen::VulkanMemoryAllocator PkgConfig::XXHASH PkgConfig::SDL3 Deception::FFmpeg miniz::miniz Zydis::Zydis sirit)
 target_include_directories(deception_gpu PRIVATE third_party/xbyak)
+target_include_directories(deception_gpu PRIVATE third_party) # smaa/AreaTex.h, smaa/SearchTex.h (MIT)
 if (WIN32)
     # Guest code is entered with the System V ABI; NOMINMAX/WIN32_LEAN_AND_MEAN keep
     # <windows.h> out of the way of std::min/max and the Vulkan/SDL headers.

@@ -105,9 +105,10 @@ enum Upscaling : int { UpscaleBilinear, UpscaleFsr1, UpscalingCount };
 inline constexpr std::string_view UpscalingKeys[UpscalingCount] = {"bilinear", "fsr1"};
 
 /// Post-process anti-aliasing of the game's picture before it is scaled (key anti_aliasing,
-/// DECEPTION_ANTI_ALIASING): none (the default) or FXAA 3.11 quality.
-enum AntiAliasing : int { AntiAliasingOff, AntiAliasingFxaa, AntiAliasingCount };
-inline constexpr std::string_view AntiAliasingKeys[AntiAliasingCount] = {"off", "fxaa"};
+/// DECEPTION_ANTI_ALIASING): none (the default), FXAA 3.11 quality or SMAA 1x (high preset).
+enum AntiAliasing : int { AntiAliasingOff, AntiAliasingFxaa, AntiAliasingSmaa, AntiAliasingCount };
+inline constexpr std::string_view AntiAliasingKeys[AntiAliasingCount] = {"off", "fxaa", "smaa"};
+inline constexpr std::string_view AntiAliasingNames[AntiAliasingCount] = {"Off", "FXAA", "SMAA"};
 
 /// Anisotropic filtering levels (key anisotropic_filtering, DECEPTION_ANISOTROPIC_FILTERING):
 /// 0 keeps the game's own, else the least ratio for its filtered textures.

@@ -374,6 +374,7 @@ Presenter::Presenter(Frontend::WindowSDL& window_, AmdGpu::Liverpool* liverpool_
     pp_pass.Create(device, swapchain.GetSurfaceFormat().format);
     rcas_pass.Create(device, instance.GetAllocator(), swapchain.GetSurfaceFormat().format);
     fxaa_pass.Create(device, instance.GetAllocator());
+    smaa_pass.Create(device, instance.GetAllocator());
     DeceptionOverlay::Init(instance, swapchain.GetSurfaceFormat().format, num_images);
     // deception: the window was created hidden. Until the game's first frame, a while later,
     // nothing else draws into it, so it gets the start-up picture as soon as it is shown (cloaked on
@@ -714,13 +715,19 @@ Frame* Presenter::PrepareFrame(const Libraries::VideoOut::BufferAttributeGroup& 
     // deception: FXAA (key anti_aliasing) runs over the game's picture at its own size first; the
     // post process pass then reads its linear float image instead.
     const auto& display = DeceptionSettings::Get();
-    if (display.anti_aliasing.load(std::memory_order_relaxed) == DeceptionSettings::AntiAliasingFxaa) {
-        image_view = fxaa_pass.Render(cmdbuf, draw_scheduler, image_view, image_size, pp_settings.hdr != 0,
-                                      pp_settings.srgb_input != 0);
-        static bool fxaa_logged = false;
-        if (!fxaa_logged) {
-            fxaa_logged = true;
-            std::printf("Presenter: FXAA over the game's %ux%u picture\n", image_size.width, image_size.height);
+    // deception: or SMAA 1x (anti_aliasing=smaa), the same way.
+    const int anti_aliasing = display.anti_aliasing.load(std::memory_order_relaxed);
+    if (anti_aliasing == DeceptionSettings::AntiAliasingFxaa || anti_aliasing == DeceptionSettings::AntiAliasingSmaa) {
+        const bool smaa = anti_aliasing == DeceptionSettings::AntiAliasingSmaa;
+        image_view = smaa ? smaa_pass.Render(cmdbuf, draw_scheduler, image_view, image_size, pp_settings.hdr != 0,
+                                             pp_settings.srgb_input != 0)
+                          : fxaa_pass.Render(cmdbuf, draw_scheduler, image_view, image_size, pp_settings.hdr != 0,
+                                             pp_settings.srgb_input != 0);
+        static bool logged[2] = {};
+        if (!logged[smaa]) {
+            logged[smaa] = true;
+            std::printf("Presenter: %s over the game's %ux%u picture\n", smaa ? "SMAA" : "FXAA", image_size.width,
+                        image_size.height);
         }
         pp_settings.srgb_input = 0;
     }

@@ -403,6 +403,8 @@ def main():
     # The overlay's embedded fonts: their licenses go with them.
     for font_license in sorted((PORT / 'gpu' / 'third_party' / 'fonts').glob('LICENSE-*.txt')):
         ship(font_license, f'licenses/{font_license.name}')
+    # SMAA (anti_aliasing=smaa): its shader and lookup textures are MIT.
+    ship(PORT / 'gpu' / 'third_party' / 'smaa' / 'LICENSE.txt', 'licenses/LICENSE-SMAA.txt')
     shipped += ['release.txt', 'README.txt']
     size = sum((out / name).stat().st_size for name in shipped)
     if LINUX:

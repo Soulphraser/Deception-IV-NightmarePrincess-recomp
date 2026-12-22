@@ -118,7 +118,7 @@ All three console versions write the same save files, so your progress carries o
 - VSync, and tearing with VSync off (the least input delay);
 - sharpening (AMD FSR 1 RCAS, on by default), applied at once; **F9** also switches it over the game, to compare;
 - upscaling: bilinear (default) or AMD FSR 1 EASU, for screens above 1080p, applied at once;
-- anti-aliasing: off (default) or FXAA, applied at once;
+- anti-aliasing: off (default), FXAA or SMAA, applied at once; **F8** goes through them over the game, to compare;
 - anisotropic filtering: the game's own (default), 2x, 4x, 8x or 16x, applied at the next start;
 - FPS counter in the top-left corner; **F3** also switches it.
 
@@ -151,7 +151,7 @@ clicks the touchpad. The keyboard works alongside a gamepad:
 | -------------------------------------------- | --------------------------------------------- |
 | **F10**, or hold **Select** or **Start** 2 s | Display Settings                              |
 | **F9**                                       | sharpening on or off                          |
-| **F8**                                       | anti-aliasing (FXAA) on or off                |
+| **F8**                                       | anti-aliasing: Off, FXAA, SMAA                |
 | UPLOAD DATA / DOWNLOAD DATA (title menu)     | Display Settings page (they need PSN)         |
 | **F3**                                       | FPS counter on or off                         |
 | **F2**                                       | Trophies page                                 |
@@ -184,4 +184,4 @@ I (human) am a programmer, but I know nothing about C++ which is required to mak
 
 Based on and inspired by [theatrhythm-fbl-pc](https://github.com/YAPhoa/theatrhythm-fbl-pc).
 
-GPL-2.0-or-later, see [LICENSE](LICENSE). The overlay uses the fonts DejaVu Sans (Bitstream Vera license), Cinzel and Josefin Slab (SIL Open Font License 1.1); their licenses are in `gpu/third_party/fonts`. Runtime follows [shadPS4](https://github.com/shadps4-emu/shadPS4). Deception IV: The Nightmare Princess is a game by KOEI TECMO GAMES; this project is not affiliated with or endorsed by them.
+GPL-2.0-or-later, see [LICENSE](LICENSE). The overlay uses the fonts DejaVu Sans (Bitstream Vera license), Cinzel and Josefin Slab (SIL Open Font License 1.1); their licenses are in `gpu/third_party/fonts`. SMAA (anti-aliasing) is by Jorge Jimenez et al. under the MIT license (`gpu/third_party/smaa`). Runtime follows [shadPS4](https://github.com/shadps4-emu/shadPS4). Deception IV: The Nightmare Princess is a game by KOEI TECMO GAMES; this project is not affiliated with or endorsed by them.
