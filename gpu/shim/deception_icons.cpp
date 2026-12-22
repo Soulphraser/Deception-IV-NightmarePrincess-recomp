@@ -76,6 +76,13 @@ constexpr Entry Entries[] = {
     {0x9db2f280726537fa, 64, 64, OnDisc, {{R1, 31.5f, 22, 16, 27}}},
     {0x1b47f48324f32d3c, 64, 64, OnDisc, {{L2, 31.5f, 18.5f, 16, 27}}},
     {0x1945cfe5ff7b065b, 64, 64, OnDisc, {{L1, 31.5f, 21.5f, 16, 27}}},
+    // The Options screen's strips, dark and parchment: Actions, Select Trap/Camera.
+    {0x9bd7199d4288c651, 1024, 64, OnDisc, {{Triangle, 29.5f, 20.5f, 15, 18}, {Square, 280.5f, 20.5f, 15, 18}, {Cross, 530.5f, 20.5f, 15, 18}}, 3},
+    {0xcee10061ab5b065f, 1024, 64, OnDisc, {{Triangle, 28.5f, 19.5f, 15, 18}, {Square, 279.5f, 19.5f, 15, 18}, {Cross, 529.5f, 19.5f, 15, 18}}, 3},
+    {0x40d2d82e0ad3a227, 1024, 64, OnDisc,
+     {{L1, 44.5f, 21.5f, 15, 28}, {R1, 101.5f, 21.5f, 15, 28}, {L2, 422.5f, 19.5f, 16, 28}, {R2, 473.5f, 19.5f, 16, 28}}, 4},
+    {0x51256c3a8ebefadc, 1024, 64, OnDisc,
+     {{L1, 44.5f, 21.5f, 15, 28}, {R1, 101.5f, 21.5f, 15, 28}, {L2, 422.5f, 19.5f, 16, 28}, {R2, 473.5f, 19.5f, 16, 28}}, 4},
     // Equipment and lists.
     {0x0e36f4122734e72d, 64, 64, OnDisc, {{Triangle, 27.5f, 27.5f, 15, 18}}},
     {0x7e21a7fa25d3ecbf, 64, 64, OnDisc, {{Cross, 27.5f, 27.5f, 15, 18}}},
@@ -418,18 +425,18 @@ void DrawSymbol(Picture& pic, u32 width, u32 height, Family family, const Symbol
     }
 }
 
-// A title menu entry like the game's: capitals shaded from pale to deep red, in a dark red outline
+// A title menu entry like the game's (NEW GAME, CONTINUE: 18 pixels tall, thin and widely set): capitals shaded from pale to deep red, in a dark red outline
 // and glow.
 void DrawLabel(Picture& pic, u32 width, u32 height, const char* text) {
-    const Text t = Lay(deception_title_font_ttf, text, int(width), int(height), float(width) * 0.5f, float(height) * 0.5f, 22,
-                       float(width) - 40, 0.05f);
+    const Text t = Lay(deception_title_font_ttf, text, int(width), int(height), float(width) * 0.5f, float(height) * 0.5f + 0.5f, 18.5f,
+                       float(width) - 40, 0.15f);
     for (u32 y = 0; y < height; ++y) {
         for (u32 x = 0; x < width; ++x) {
             Pixel& p = pic[y * width + x];
-            const float d = t.distance[y * width + x], k = Cover(d), line = Cover(d + 1.6f);
-            const float glow = d > -1e2f ? std::pow(std::clamp(1.0f + (d + 1.6f) / 6.5f, 0.0f, 1.0f), 2.0f) * 0.62f : 0.0f;
+            const float d = t.distance[y * width + x] - 0.1f, k = Cover(d), line = Cover(d + 1.6f);
+            const float glow = d > -1e2f ? std::pow(std::clamp(1.0f + (d + 1.6f) / 6.5f, 0.0f, 1.0f), 2.0f) * 0.45f : 0.0f;
             const float down = std::clamp((float(y) - (float(height) * 0.5f - 10)) / 20.0f, 0.0f, 1.0f);
-            const float face[3] = {255 - 30 * down, 176 - 116 * down, 176 - 118 * down}, rim[3] = {176, 8, 8};
+            const float face[3] = {250 - 34 * down, 150 - 100 * down, 150 - 100 * down}, rim[3] = {176, 8, 8};
             p = {120, 0, 0, 255 * std::max(glow, line)};
             Blend(p, rim, line);
             Blend(p, face, k);

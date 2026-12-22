@@ -10,7 +10,8 @@ on:
   push:
     # vN.N only (v0.1, v1.2): other tags do not build.
     tags: ['v[0-9]+.[0-9]+']
-    # Soulphraser fork: a push to main publishes the newest CHANGELOG.md version as a pre-release
+    # Soulphraser fork: a push to main publishes the newest CHANGELOG.md version: a full release,
+    # or a pre-release when its section says "(pre-release)"
     # (this fork's pushes cannot carry tags; the release creates the tag itself).
     branches: [main]
   pull_request:
@@ -277,6 +278,8 @@ jobs:
             echo
             echo "Windows: unzip ${WINDOWS}-windows-x64.zip and run deception-setup.exe. Linux: extract ${LINUX}-linux-x64.tar.gz and run deception-setup. You need a decrypted dump of your own copy of Deception IV: The Nightmare Princess (CUSA02859) and its update (1.01); see README.txt."
           } > notes.md
-          gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --title "$TAG (early beta)" --prerelease \
+          KIND=--latest
+          if python3 tools/release_notes.py "$TAG" | grep -qF "(pre-release)"; then KIND=--prerelease; fi
+          gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --title "$TAG (early beta)" "$KIND" \
             --target "$GITHUB_SHA" \
             --notes-file notes.md "out/${WINDOWS}-windows-x64.zip" "out/${LINUX}-linux-x64.tar.gz"
