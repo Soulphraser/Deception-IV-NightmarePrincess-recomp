@@ -853,12 +853,12 @@ std::string Upper(const char* text) {
     return out;
 }
 
-// "Recomp v0.4.0", from the name of the release the launcher found (release.txt).
+// "v0.4.1", from the name of the release the launcher found (release.txt).
 std::string Version() {
     const char* env = std::getenv("DECEPTION_RELEASE");
     const std::string release = env ? env : "";
     const auto v = release.find("-v");
-    return v == std::string::npos ? "Recomp, development build" : "Recomp " + release.substr(v + 1);
+    return v == std::string::npos ? "development build" : release.substr(v + 1);
 }
 
 // The Display Settings page, drawn like the game's dialogs over the dimmed game: the title in the

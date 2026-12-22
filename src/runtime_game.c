@@ -138,10 +138,23 @@ static void skip_intro(unsigned char *image) {
     puts("Intro: skipped (settings.ini skip_intro=1)");
 }
 
+/* NEW GAME asks "Carry over Deception IV: Blood Ties save data?" on a screen of its own (mode 0x3a),
+ * which would fetch the PS3 or PS Vita game's data from PSN. That is not there, so the question isn't
+ * asked: its state (3 of the table at 0xb53f70; the state is +4 of its object) goes at once to the
+ * one a "no" leads to (10), which starts the new game. */
+static void skip_carry_over(unsigned char *image) {
+    enum { ASK=0x645e0 };
+    static const unsigned char original[]={0x55,0x48,0x89,0xe5,0x53,0x50,0x48,0x89,0xfb,0xe8,0x52,0xc5,0x0f,0x00,0x85,0xc0};
+    static const unsigned char answer_no[]={0xc7,0x47,0x04,0x0a,0x00,0x00,0x00,0xc3}; /* mov dword [rdi+4],10; ret */
+    if (memcmp(image+ASK,original,sizeof(original))) { puts("New game: not the code this runner knows; it asks for Blood Ties data"); return; }
+    write_code(image+ASK,answer_no,sizeof(answer_no));
+}
+
 /* loader.c, before the game's code starts: the changes to the image above, then the call traces. */
 void runtime_game_patch(unsigned char *image) {
     title_entries(image);
     skip_intro(image);
+    skip_carry_over(image);
     poke(image);
     const char *list=getenv("DECEPTION_TRACE_CALLS");
     if (!list || !*list) return;

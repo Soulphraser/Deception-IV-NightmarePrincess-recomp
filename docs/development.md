@@ -150,6 +150,9 @@ the mode that boot asks for from 7 to 5, after checking the code is what it expe
 the notice never run, nothing is sped up and no button is pressed for the player, who arrives at
 "Press ANY button".
 
+NEW GAME goes through mode 0x3a, which only asks whether to carry over Blood Ties save data and would
+fetch it from PSN. `skip_carry_over` in the same file makes its asking state go on as after a "no".
+
 F4, or Select and Start pressed together, asks "Exit Deception?" anywhere. The prompt is drawn by
 the overlay and takes the input while open; Yes pushes the same quit event as closing the window.
 Holding Select (SDL's Back button) or Start for 1.5 seconds opens the settings page (Esc and F10

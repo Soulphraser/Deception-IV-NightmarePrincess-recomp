@@ -5,6 +5,11 @@ Each release's section becomes the text of its GitHub release (`tools/release_no
 tagging: a tag without one does not publish. Keep each entry on one line: GitHub shows a line break
 in release text as a break.
 
+## v0.4.1
+
+- **New Game no longer asks to carry over Deception IV: Blood Ties save data.** That data came from PlayStation Network, which isn't available here, so the game goes on as if you had answered No. The warning that a new game replaces your current save is still there.
+- The settings page shows just the version number in its top right corner.
+
 ## v0.4.0
 
 - A full release, with everything from the v0.3.1 and v0.3.2 test builds.
