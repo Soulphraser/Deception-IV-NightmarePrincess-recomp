@@ -197,12 +197,6 @@ closing it: after 20 seconds without a new frame it writes what every thread is 
 
 **_This project was thoroughly made by AI._**
 
-I (human) am a programmer, but I know nothing about C++ which is required to make this possible. And so, I've done precisely three things in this project:
-
-1. Paid for AI
-2. Told AI what to do
-3. Tested out whatever AI did
-
 ## Credits and license
 
 Based on and inspired by [theatrhythm-fbl-pc](https://github.com/YAPhoa/theatrhythm-fbl-pc).
