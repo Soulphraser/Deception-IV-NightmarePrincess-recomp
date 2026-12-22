@@ -280,6 +280,10 @@ jobs:
           } > notes.md
           KIND=--latest
           if python3 tools/release_notes.py "$TAG" | grep -qF "(pre-release)"; then KIND=--prerelease; fi
-          gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --title "$TAG (early beta)" "$KIND" \
+          # Published already (a second push of the same version): replaced.
+          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release delete "$TAG" --repo "$GITHUB_REPOSITORY" --cleanup-tag --yes
+          fi
+          gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --title "$TAG" "$KIND" \
             --target "$GITHUB_SHA" \
             --notes-file notes.md "out/${WINDOWS}-windows-x64.zip" "out/${LINUX}-linux-x64.tar.gz"

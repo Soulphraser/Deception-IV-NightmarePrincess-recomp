@@ -7,7 +7,7 @@ in release text as a break.
 
 ## v0.3.0
 
-- **Early beta.** A full release, with everything from v0.2.6 to v0.2.11: SETTINGS and EXIT GAME on the title menu, button symbols for your controller, the tabbed settings page with mouse support, SMAA, picture, volume and control settings, screenshots, save backups and Recomp Achievements.
+- A full release, with everything from v0.2.6 to v0.2.11: SETTINGS and EXIT GAME on the title menu, button symbols for your controller, the tabbed settings page with mouse support, SMAA, picture, volume and control settings, screenshots, save backups and Recomp Achievements.
 - Fixed: Options > Controls still showed PlayStation buttons in its Actions and Select Trap/Camera rows. They now follow the button symbols setting like the rest of the game.
 - SETTINGS and EXIT GAME on the title menu are now the same size, weight and spacing as NEW GAME and CONTINUE.
 
