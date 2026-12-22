@@ -123,7 +123,10 @@ The only overlay is the PS4's system UI (save list, text entry, trophy notices),
 Settings panel and the exit prompt (`gpu/shim/deception_overlay.cpp`). The last two are drawn like the
 game's dialogs: a gold-framed black panel, the chosen row on an amber band between gold ornaments,
 headings in Cinzel Bold and text in Josefin Slab SemiBold (free stand-ins for the game's Roman
-capitals and slab serif; `gpu/third_party/fonts`). Scripted runs open them with the pad-file tokens
+capitals and slab serif; `gpu/third_party/fonts`). Closing the settings with a change only a start applies
+(`RestartChanges`: anisotropic filtering, speakers) opens the same prompt to restart the game: Yes
+runs `runtime_restart` (loader.c), which starts the same command line again. The version on the
+settings page is `DECEPTION_RELEASE`, set by the launcher from `release.txt`. Scripted runs open them with the pad-file tokens
 `display_settings` and `exit_prompt`.
 
 ## Audio

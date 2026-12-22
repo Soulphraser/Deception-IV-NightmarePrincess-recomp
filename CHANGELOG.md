@@ -5,6 +5,21 @@ Each release's section becomes the text of its GitHub release (`tools/release_no
 tagging: a tag without one does not publish. Keep each entry on one line: GitHub shows a line break
 in release text as a break.
 
+## v0.4.0
+
+- A full release, with everything from the v0.3.1 and v0.3.2 test builds.
+- **PKG support:** the setup takes a decrypted PKG as it is, no extracting needed, and finds an update and DLC PKGs next to it by itself. Extracted folders still work. PKGs straight from the PlayStation Store are encrypted and cannot be opened.
+- **Linux setup window:** Linux and Steam Deck now have the same setup window as Windows.
+- **Internal resolution:** the game can be drawn at 1440p or 4K instead of 1080p, changed while you play (Settings > Display).
+- **Skip intro, redone:** a start goes straight to the title screen ("Press ANY button"), with nothing sped up and no button pressed for you.
+- **Screenshots:** F12 saves the picture at the internal resolution and shows a small preview. The FPS counter (F3) shows the resolution too.
+- **A better log**, with your PC, settings, resolution and a status line every minute; the session before is kept as `deception-previous.log`.
+- **New: restart when needed.** Closing the settings after a change that only applies at the next start (anisotropic filtering, speakers) now asks whether to restart the game. Choose No to keep playing; the change waits for the next start.
+- **New:** the settings page shows the version you have, in the top right corner.
+- The "Exit Deception?" question works with the mouse too.
+- The Linux menu entry and the Windows shortcut carry the game's full name.
+- Coming from v0.3.0, shaders are prepared once more, so the first minutes can stutter a little.
+
 ## v0.3.2
 
 - **Test build (pre-release).**

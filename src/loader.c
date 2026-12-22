@@ -582,14 +582,20 @@ static int mapped(Segment *segments, uint64_t count, uint64_t address, uint64_t 
             address - segments[i].address <= segments[i].size - bytes) return 1;
     return 0;
 }
-/* Restarts the game (sceSystemServiceLoadExec of its own eboot): this process's command line is
- * started again, then this process ends, releasing its GPU device and memory. */
+/* Restarts the game (the settings page, for a change that only a start applies): this process's
+ * command line is started again, then this process ends, releasing its GPU device and memory. */
 #ifndef _WIN32
 /* Linux: the same process image again (exec releases the GPU device and the guest memory). */
 static char **restart_argv;
 void runtime_restart(void) {
     fflush(NULL);
     puts("Runtime: restarting with the same command line");
+    /* Nothing this process opened (game archives, the GPU) stays open in the next one. */
+#ifdef SYS_close_range
+    syscall(SYS_close_range,3u,~0u,4u /* CLOSE_RANGE_CLOEXEC */);
+#endif
+    sigset_t none; sigemptyset(&none);
+    pthread_sigmask(SIG_SETMASK,&none,NULL);
     execv("/proc/self/exe",restart_argv);
     perror("runtime_restart: execv");
     _exit(1);
@@ -599,14 +605,22 @@ void runtime_restart(void) {
     fflush(NULL);
     puts("Runtime: restarting with the same command line");
     char *line=_strdup(GetCommandLineA());
-    /* Same output handles: run.py, reading the game's log, keeps reading the new launch. */
-    STARTUPINFOA startup={.cb=sizeof(startup),.dwFlags=STARTF_USESTDHANDLES,
+    /* Same output handles: run.py, reading the game's log, keeps reading the new launch. Without any
+     * (a shortcut's start) nothing is inherited: the open log would keep the next start from
+     * setting it aside as deception-previous.log. */
+    const HANDLE out=GetStdHandle(STD_OUTPUT_HANDLE);
+    const BOOL inherit=out && out!=INVALID_HANDLE_VALUE;
+    STARTUPINFOA startup={.cb=sizeof(startup),.dwFlags=inherit ? STARTF_USESTDHANDLES : 0,
                           .hStdInput=GetStdHandle(STD_INPUT_HANDLE),.hStdOutput=GetStdHandle(STD_OUTPUT_HANDLE),
                           .hStdError=GetStdHandle(STD_ERROR_HANDLE)};
     PROCESS_INFORMATION process;
-    if (!line || !CreateProcessA(NULL,line,NULL,NULL,TRUE,0,NULL,NULL,&startup,&process)) {
+    /* The new process waits for this one to end before it opens the log and the saves (launcher.c). */
+    char pid[16]; snprintf(pid,sizeof(pid),"%lu",GetCurrentProcessId());
+    _putenv_s("DECEPTION_RESTART_OF",pid);
+    if (!line || !CreateProcessA(NULL,line,NULL,NULL,inherit,0,NULL,NULL,&startup,&process)) {
         fprintf(stderr,"runtime_restart: CreateProcess failed (%lu)\n",GetLastError()); _exit(1);
     }
+    AllowSetForegroundWindow(process.dwProcessId);
     CloseHandle(process.hThread); CloseHandle(process.hProcess);
     TerminateProcess(GetCurrentProcess(),0);
 }

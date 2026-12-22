@@ -313,7 +313,24 @@ static int quiet_exit(unsigned long code) {
 #endif
 }
 
+#ifdef _WIN32
+/* Started by runtime_restart: the game it replaces ends first, so its log and saves are closed. */
+static void wait_for_restarted(void) {
+    const char *pid = getenv("DECEPTION_RESTART_OF");
+    if (!pid || !pid[0]) return;
+    HANDLE old = OpenProcess(SYNCHRONIZE, FALSE, strtoul(pid, NULL, 10));
+    if (old) {
+        WaitForSingleObject(old, 10000);
+        CloseHandle(old);
+    }
+    _putenv_s("DECEPTION_RESTART_OF", "");
+}
+#endif
+
 int launch_from_paths_ini(int *argc, char ***argv) {
+#ifdef _WIN32
+    wait_for_restarted();
+#endif
     int console = 0;
     for (int i = 1; i < *argc; ++i) console |= !strcmp((*argv)[i], "--console");
 #ifdef _WIN32
@@ -421,6 +438,7 @@ int launch_from_paths_ini(int *argc, char ***argv) {
     set_env("DECEPTION_CONFIG_DEFAULT", config_default);
     /* Before anything asks the GPU library for its folders (shadps4 common/path_util.cpp). */
     set_env("DECEPTION_GPU_USER_DIR", cache);
+    set_env("DECEPTION_RELEASE", current); /* the settings page shows it */
 
     int count = 0;
     args[count++] = (*argv)[0];

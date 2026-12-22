@@ -200,10 +200,11 @@ void Status(std::uint64_t video_memory, std::uint64_t video_memory_budget) {
     minute = {};
 }
 
-void End() {
+void End(bool restart) {
     std::scoped_lock lock{mutex};
-    std::printf("%s Closed by the player after %s: %.1f FPS on average, %llu of %llu frames over %.0f ms\n",
-                Time().c_str(), Duration(std::chrono::duration<double>(Clock::now() - started).count()).c_str(),
+    std::printf("%s %s by the player after %s: %.1f FPS on average, %llu of %llu frames over %.0f ms\n",
+                Time().c_str(), restart ? "Restarted" : "Closed",
+                Duration(std::chrono::duration<double>(Clock::now() - started).count()).c_str(),
                 session.Fps(), static_cast<unsigned long long>(session.slow),
                 static_cast<unsigned long long>(session.frames), SlowMs);
 }

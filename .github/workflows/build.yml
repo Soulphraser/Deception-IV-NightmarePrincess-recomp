@@ -276,7 +276,7 @@ jobs:
             echo
             echo "## Install"
             echo
-            echo "Windows: unzip ${WINDOWS}-windows-x64.zip and run deception-setup.exe. Linux: extract ${LINUX}-linux-x64.tar.gz and run deception-setup. You need a decrypted dump of your own copy of Deception IV: The Nightmare Princess (CUSA02859) and its update (1.01); see README.txt."
+            echo "Windows: unzip ${WINDOWS}-windows-x64.zip and run deception-setup.exe. Linux: extract ${LINUX}-linux-x64.tar.gz and run deception-setup. You need your own copy of Deception IV: The Nightmare Princess (CUSA02859) and its update (1.01), as decrypted PKGs or extracted folders; see README.txt."
           } > notes.md
           KIND=--latest
           if python3 tools/release_notes.py "$TAG" | grep -qF "(pre-release)"; then KIND=--prerelease; fi

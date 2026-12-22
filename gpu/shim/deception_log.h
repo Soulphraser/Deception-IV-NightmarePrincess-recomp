@@ -35,7 +35,7 @@ void Drawn(std::uint32_t& width, std::uint32_t& height);
 bool NoteFrame();
 void Status(std::uint64_t video_memory, std::uint64_t video_memory_budget);
 
-/// The player closes the game: how long it ran, and how well.
-void End();
+/// The player closes or restarts the game: how long it ran, and how well.
+void End(bool restart);
 
 } // namespace DeceptionLog

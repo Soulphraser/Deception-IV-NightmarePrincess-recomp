@@ -80,6 +80,9 @@ bool DisplaySettingsOpen();
 /// Any thread: asks "Exit Deception?" with No focused (also F4, or Select+Start); Yes
 /// pushes SDL_EVENT_QUIT (as closing the window). It takes the input while open.
 void OpenExitPrompt();
+/// The quit it pushed is to start the game again: asked when the settings page closes with a change
+/// that only a start applies.
+bool RestartWanted();
 
 /// Window thread: the game's text dialog (sceImeDialog). Shown as a box on screen until
 /// `active` is false; typing goes to the window (sdl_window), the box only displays it.

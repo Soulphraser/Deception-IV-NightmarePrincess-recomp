@@ -129,6 +129,12 @@ constexpr auto kResolutionSettle = std::chrono::seconds(1);
 // guarded by imgui_mutex.
 std::atomic<bool> exit_open{false};
 int exit_focus = 0;
+// The same prompt asks to restart when the settings page closes with a change that only a start
+// applies: `exit_restart` lists what (empty: the exit question). A declined list isn't asked again
+// until it changes. Guarded by imgui_mutex too.
+std::string exit_restart, restart_declined;
+std::atomic<bool> restart_wanted{false};
+float exit_hit_x0 = 0, exit_hit_x1 = 0, exit_hit_y[3] = {}; ///< its answers, for the mouse (viewport pixels)
 // Trophies (src/runtime_services.c, deception_gpu_set_trophy): the game's list for the Trophies
 // page (F2, or the Display Settings row) and the unlock cards, guarded by trophy_mutex.
 struct Trophy {
@@ -490,12 +496,29 @@ void ChangeDisplayRow(int row, int delta) {
 }
 
 // imgui_mutex held. Saving happens once, on close.
+void OpenPrompt(std::string restart = {}) {
+    exit_restart = std::move(restart);
+    exit_focus = 0;
+    exit_hit_y[2] = 0; // until it is drawn
+    exit_open = true;
+}
+
+// imgui_mutex held. The changed settings that only a start applies, each with its new value, as the
+// page shows them; empty when there are none.
+std::string RestartChanges();
+
 void CloseDisplaySettings() {
     SettleResolution(true);
     display_open = false;
     if (display_dirty) {
         display_dirty = false;
         DeceptionSettings::SaveDisplay();
+    }
+    const std::string changes = RestartChanges();
+    if (changes.empty()) {
+        restart_declined.clear();
+    } else if (changes != restart_declined) {
+        OpenPrompt(changes);
     }
 }
 
@@ -812,10 +835,30 @@ void PageFooter(ImDrawList* dl, ImVec2 o, ImVec2 size, float px, const std::stri
     PageText(dl, text_font, 22.0f * px, ImVec2(x0, y - 22.0f * px * 0.55f), keys, PageInk::TextDim);
 }
 
+std::string RestartChanges() {
+    const auto& s = DeceptionSettings::Get();
+    std::string list;
+    const auto add = [&](int row) {
+        const DisplayRowText text = DisplayRowAt(row);
+        list += (list.empty() ? "" : ", ") + std::string(text.label) + ": " + text.value;
+    };
+    if (s.anisotropy != s.startup_anisotropy) add(RowAnisotropy);
+    if (startup_audio_channels >= 0 && s.audio_channels != startup_audio_channels) add(RowSpeakers);
+    return list;
+}
+
 std::string Upper(const char* text) {
     std::string out(text);
     for (char& c : out) c = char(std::toupper(static_cast<unsigned char>(c)));
     return out;
+}
+
+// "Recomp v0.4.0", from the name of the release the launcher found (release.txt).
+std::string Version() {
+    const char* env = std::getenv("DECEPTION_RELEASE");
+    const std::string release = env ? env : "";
+    const auto v = release.find("-v");
+    return v == std::string::npos ? "Recomp, development build" : "Recomp " + release.substr(v + 1);
 }
 
 // The Display Settings page, drawn like the game's dialogs over the dimmed game: the title in the
@@ -854,6 +897,13 @@ void DisplaySettingsBox() {
     PageText(dl, title_font, title_size, ImVec2(o.x + (size.x - title_w) * 0.5f, top + pad - 14.0f * px), title,
              PageInk::Title);
     Rule(dl, x0 + panel_w * 0.22f, x1 - panel_w * 0.22f, top + pad + title_size + 2.0f * px, px);
+
+    // This release, in the top right corner.
+    static const std::string version = Version();
+    const float version_size = 24.0f * px;
+    PageText(dl, text_font, version_size,
+             ImVec2(x1 - pad - TextWidth(text_font, version_size, version.c_str()), top + pad - 12.0f * px), version.c_str(),
+             PageInk::TextDim);
 
     // The tabs, between the buttons that go through them.
     const float tabs_x0 = x0 + pad + 70.0f * px, tabs_x1 = x1 - pad - 70.0f * px;
@@ -1237,19 +1287,36 @@ void ExitPromptBox() {
     dl->AddRectFilled(o, ImVec2(o.x + size.x, o.y + size.y), PageInk::Shade);
 
     const float row_h = 50.0f * px, pad = 50.0f * px, question_size = 36.0f * px, text_size = 34.0f * px;
-    const float panel_w = std::min(size.x - 80.0f * px, 820.0f * px);
-    const float panel_h = pad * 2.0f + question_size + 60.0f * px + row_h * 2.0f;
+    const bool restart = !exit_restart.empty();
+    const float note_size = 28.0f * px, notes_h = restart ? 22.0f * px + note_size * 2.6f : 0.0f;
+    const char* const lost = "Anything you haven't saved in the game will be lost.";
+    const float widest = restart ? std::max(TextWidth(text_font, note_size, exit_restart.c_str()),
+                                            TextWidth(text_font, note_size, lost)) + pad * 2.0f : 0.0f;
+    const float panel_w = std::min(size.x - 80.0f * px, std::max(820.0f * px, widest));
+    const float panel_h = pad * 2.0f + question_size + notes_h + 60.0f * px + row_h * 2.0f;
     const float x0 = o.x + (size.x - panel_w) * 0.5f, x1 = x0 + panel_w;
     const float top = o.y + (size.y - panel_h) * 0.45f;
     GoldPanel(dl, ImVec2(x0, top), ImVec2(x1, top + panel_h), px);
 
-    const char* question = "Exit Deception?";
+    const char* question = restart ? "Restart the game to apply your changes?" : "Exit Deception?";
     PageText(dl, text_font, question_size,
              ImVec2(o.x + (size.x - TextWidth(text_font, question_size, question)) * 0.5f, top + pad), question);
 
+    if (restart) {
+        float line = top + pad + question_size + 22.0f * px;
+        for (const char* text : {exit_restart.c_str(), lost}) {
+            PageText(dl, text_font, note_size,
+                     ImVec2(o.x + (size.x - TextWidth(text_font, note_size, text)) * 0.5f, line), text, PageInk::TextDim);
+            line += note_size * 1.3f;
+        }
+    }
+
     // YES above NO, as the game asks; exit_focus 1 is Yes.
     const char* const answers[2] = {"YES", "NO"};
-    float y = top + pad + question_size + 60.0f * px;
+    float y = top + pad + question_size + notes_h + 60.0f * px;
+    exit_hit_x0 = x0 + panel_w * 0.18f - o.x;
+    exit_hit_x1 = x1 - panel_w * 0.18f - o.x;
+    for (int i = 0; i < 3; ++i) exit_hit_y[i] = y + row_h * float(i) - o.y;
     for (int i = 0; i < 2; ++i) {
         const int answer = 1 - i;
         const bool focus = answer == exit_focus;
@@ -1267,11 +1334,29 @@ void ExitPromptBox() {
     ImGui::PopStyleVar();
 }
 
+ImVec2 MouseInViewport(SDL_WindowID id, float x, float y);
+
 // imgui_mutex held. The exit prompt takes every key and button while it is open: up/down (or
-// left/right) moves, confirm answers the focused choice, cancel or Start answers No.
+// left/right) moves, confirm answers the focused choice, cancel or Start answers No. The mouse
+// points at an answer and clicks it; a right click answers No.
 bool HandleExitEvent(const SDL_Event& event) {
     int move = 0, answer = -1;
-    if (event.type == SDL_EVENT_KEY_DOWN) {
+    const auto under = [](ImVec2 at) { // 1 Yes, 0 No, -1 neither
+        if (at.x < exit_hit_x0 || at.x > exit_hit_x1 || at.y < exit_hit_y[0] || at.y >= exit_hit_y[2]) return -1;
+        return at.y < exit_hit_y[1] ? 1 : 0;
+    };
+    if (event.type == SDL_EVENT_MOUSE_MOTION) {
+        const int at = under(MouseInViewport(event.motion.windowID, event.motion.x, event.motion.y));
+        if (at >= 0) exit_focus = at;
+        return true;
+    } else if (event.type == SDL_EVENT_MOUSE_BUTTON_DOWN) {
+        if (event.button.button == SDL_BUTTON_RIGHT) answer = 0;
+        if (event.button.button == SDL_BUTTON_LEFT) {
+            answer = under(MouseInViewport(event.button.windowID, event.button.x, event.button.y));
+        }
+    } else if (event.type == SDL_EVENT_MOUSE_BUTTON_UP || event.type == SDL_EVENT_MOUSE_WHEEL) {
+        return true;
+    } else if (event.type == SDL_EVENT_KEY_DOWN) {
         const SDL_Keycode key = event.key.key;
         move = key == SDLK_UP || key == SDLK_W || key == SDLK_LEFT || key == SDLK_A     ? -1
                : key == SDLK_DOWN || key == SDLK_S || key == SDLK_RIGHT || key == SDLK_D ? 1
@@ -1297,8 +1382,15 @@ bool HandleExitEvent(const SDL_Event& event) {
     }
     if (answer >= 0) {
         exit_open = false;
+        const bool restart = !exit_restart.empty();
+        std::printf("%s Overlay: %s %s%s%s\n", DeceptionLog::Time().c_str(), restart ? "restart" : "exit",
+                    answer ? "confirmed" : "declined", restart ? " for " : "", exit_restart.c_str());
+        if (answer == 0 && restart) {
+            restart_declined = exit_restart;
+            ShowNotice("Your changes apply the next time the game starts.", 3500);
+        }
         if (answer == 1) {
-            std::puts("Overlay: exit confirmed; closing the game");
+            restart_wanted = restart;
             SDL_Event quit{};
             quit.type = SDL_EVENT_QUIT; // the window thread ends the process as when the window is closed
             SDL_PushEvent(&quit);
@@ -2033,8 +2125,7 @@ bool HandleEvent(const SDL_Event& event) {
     // F4 asks to close the game anywhere; Alt+F4 still closes the window at once.
     if (event.type == SDL_EVENT_KEY_DOWN && event.key.key == SDLK_F4 && !event.key.repeat && !text_entry_active &&
         !(event.key.mod & SDL_KMOD_ALT)) {
-        exit_focus = 0;
-        exit_open = true;
+        OpenPrompt();
         return true;
     }
     return false;
@@ -2055,9 +2146,12 @@ bool DisplaySettingsOpen() {
 void OpenExitPrompt() {
     std::scoped_lock lock{imgui_mutex};
     if (!exit_open) {
-        exit_focus = 0;
-        exit_open = true;
+        OpenPrompt();
     }
+}
+
+bool RestartWanted() {
+    return restart_wanted;
 }
 
 void FlashScreenshot() {

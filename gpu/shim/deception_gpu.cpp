@@ -54,6 +54,8 @@ int32_t* runtime_errno(void);
 void runtime_memory_set_gpu_hooks(RuntimeGpuRange map, RuntimeGpuRange unmap, RuntimeGpuRange invalidate);
 // runtime.c: exit counters (and the ISA site report), as on the guest's own exit
 void runtime_report(void);
+// loader.c: the same command line again; this process ends
+void runtime_restart(void);
 }
 
 Frontend::WindowSDL* g_window = nullptr;
@@ -280,9 +282,11 @@ extern "C" int deception_gpu_init(const DeceptionGpuConfig* config) {
         LOG_INFO(Frontend, "Window closed by user");
         DeceptionSettings::SaveDisplayIfChanged();
         for (int i = 0; i < 100 && VideoCore::AnyScreenshotSaving(); ++i) SDL_Delay(50);
-        DeceptionLog::End();
+        const bool restart = DeceptionOverlay::RestartWanted();
+        DeceptionLog::End(restart);
         if (DeceptionLog::Verbose()) runtime_report();
         std::fflush(stdout);
+        if (restart) runtime_restart();
         std::_Exit(0);
     });
     g_window_thread.detach();
