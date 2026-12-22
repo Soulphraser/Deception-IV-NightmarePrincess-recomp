@@ -276,6 +276,8 @@ def release_name(product='deception-pc'):
         return f'{product}-{version}'
     def git(*args):
         return subprocess.run(['git', *args], cwd=PORT, capture_output=True, text=True).stdout.strip()
+    if os.environ.get('GITHUB_ACTIONS') and os.environ.get('GITHUB_REF') == 'refs/heads/60fps':
+        return f"{product}-60fps-test-{git('rev-parse', '--short=7', 'HEAD')}"
     described = git('describe', '--tags', '--always', '--dirty') or 'unknown'
     when = time.strftime('%Y-%m-%d-%H%M') if described.endswith('-dirty') else git('log', '-1', '--format=%cs')
     return f'{product}-{described}-{when}'

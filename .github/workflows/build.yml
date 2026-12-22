@@ -13,7 +13,8 @@ on:
     # Soulphraser fork: a push to main publishes the newest CHANGELOG.md version: a full release,
     # or a pre-release when its section says "(pre-release)"
     # (this fork's pushes cannot carry tags; the release creates the tag itself).
-    branches: [main]
+    # A push to 60fps builds a test version: the run's artifacts only, never a release.
+    branches: [main, 60fps]
   pull_request:
   workflow_dispatch:
 

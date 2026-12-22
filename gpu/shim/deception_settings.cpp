@@ -115,6 +115,9 @@ void Set(Values& v, const std::string& key, const std::string& value) {
         v.shadow_quality = value == "2" || value == "high" ? 2 : 1;
     } else if (key == "update_check") {
         v.update_check = Truthy(value);
+    } else if (key == "game_fps") {
+        v.startup_game_fps = i == 60 ? 60 : 30;
+        v.game_fps = v.startup_game_fps;
     } else if (key == "trophy_sound") {
         v.trophy_sound = Truthy(value);
     } else if (key == "fps_counter") {
@@ -161,6 +164,7 @@ std::vector<std::pair<std::string, std::string>> DisplayKeys() {
         {"anisotropic_filtering", std::to_string(v.anisotropy.load())},
         {"fps_counter", v.fps_counter ? "1" : "0"},
         {"shadow_quality", std::to_string(v.shadow_quality.load())},
+        {"game_fps", std::to_string(v.game_fps.load())},
         {"trophy_sound", v.trophy_sound ? "1" : "0"},
         {"update_check", v.update_check ? "1" : "0"},
         {"hdr", v.hdr ? "1" : "0"},
@@ -299,6 +303,7 @@ void Load() {
         {"DECEPTION_FPS_COUNTER", "fps_counter"},
         {"DECEPTION_SHADOW_QUALITY", "shadow_quality"},
         {"DECEPTION_TROPHY_SOUND", "trophy_sound"},
+        {"DECEPTION_GAME_FPS", "game_fps"},
         {"DECEPTION_UPDATE_CHECK", "update_check"},
     };
     for (const auto& [env, key] : env_keys) {
@@ -347,6 +352,10 @@ double DisplayRefresh() {
 
 extern "C" int deception_skip_intro(void) {
     return DeceptionSettings::Get().skip_intro ? 1 : 0;
+}
+
+extern "C" int deception_game_fps(void) {
+    return DeceptionSettings::Get().startup_game_fps;
 }
 
 extern "C" int deception_hdr(void) {

@@ -38,8 +38,9 @@ to it (or pass `--game DIR` to `run.py`), and `DECEPTION_UPDATE_DIR` to its upda
   `open(path, 'w', newline='')`): text mode would turn the tree's LF into CRLF.
 - DLC: 19 add-ons (`DLC000...` folders, each with `dlc/*.dat` and sce_sys); sceAppContent reports
   them installed and mounts each as /addcont<n> (src/runtime_content.c).
-- The game is held at its native 30 FPS: its logic steps once per flip, so a 60 FPS mode runs it at
-  double speed. The game renders 1920x1080 only (no Pro mode) and 16:9 only: the window takes 16:9 sizes.
+- The game runs at its native 30 FPS; `game_fps=60` (experimental, `sixty_fps` in src/runtime_game.c)
+  turns on the engine's own 60 FPS mode with a 1/60 s step. Never change the flip rate alone: the logic
+  steps once per flip. The game renders 1920x1080 only (no Pro mode) and 16:9 only: the window takes 16:9 sizes.
 - Shader caches live in `shaders/` (repo, or next to the release exe); write nothing under
   %APPDATA%/%LOCALAPPDATA% or the XDG folders.
 - `DECEPTION_POKE=<offset>=<hex>,...` patches the image at start for experiments (offsets as in

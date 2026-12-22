@@ -150,11 +150,36 @@ static void skip_carry_over(unsigned char *image) {
     write_code(image+ASK,answer_no,sizeof(answer_no));
 }
 
+/* settings.ini game_fps=60 (experimental): the engine's own 60 FPS mode, which the game leaves off. Its
+ * time object (0xab5108) has a mode at +0x58, 2 for 30 FPS and 1 for 60, that sets the flip rate and
+ * that frame counts, key repeats and per-frame speeds follow, and a step in seconds at +0x10 that the
+ * battles, characters and events follow. The game sets the mode to 2 as it starts and the step to 1/30
+ * at each frame, so both change here. The step is also handed on as frames: to the screens in frames
+ * of the current rate, to the sound in 30ths of a second, so the sound's three calls keep the 30. One
+ * screen (mode 0x20) turns its frames into seconds with a 1/30 of its own. */
+static void sixty_fps(unsigned char *image) {
+    static const struct { uint32_t at; unsigned char size, original[10], changed[10]; } edits[]={
+        {0x1e02e,7,{0xc7,0x43,0x58,0x02,0x00,0x00,0x00},{0xc7,0x43,0x58,0x01,0x00,0x00,0x00}},   /* the mode */
+        {0x1e880,10,{0x48,0xb8,0x89,0x88,0x08,0x3d,0x89,0x88,0x08,0x3d},                          /* the step */
+                    {0x48,0xb8,0x89,0x88,0x88,0x3c,0x89,0x88,0x88,0x3c}},
+        {0x1ea4b,8,{0xc5,0xfa,0x10,0x05,0xe9,0x26,0x85,0x00},{0xc5,0xfa,0x10,0x05,0xe5,0x26,0x85,0x00}}, /* 60 to the 30 beside it */
+        {0x871148,4,{0x00,0x00,0x70,0x42},{0x00,0x00,0xf0,0x41}},                                 /* 60 to 30 */
+        {0x871168,4,{0x00,0x00,0x70,0x42},{0x00,0x00,0xf0,0x41}},
+        {0x872a70,4,{0x89,0x88,0x08,0x3d},{0x89,0x88,0x88,0x3c}},                                 /* 1/30 to 1/60 */
+    };
+    if (deception_game_fps()!=60) return;
+    for (size_t i=0;i<sizeof(edits)/sizeof(*edits);++i)
+        if (memcmp(image+edits[i].at,edits[i].original,edits[i].size)) { puts("Frame rate: not the code this runner knows; it stays at 30 FPS"); return; }
+    for (size_t i=0;i<sizeof(edits)/sizeof(*edits);++i) write_code(image+edits[i].at,edits[i].changed,edits[i].size);
+    puts("Frame rate: 60 FPS (experimental, settings.ini game_fps=60)");
+}
+
 /* loader.c, before the game's code starts: the changes to the image above, then the call traces. */
 void runtime_game_patch(unsigned char *image) {
     title_entries(image);
     skip_intro(image);
     skip_carry_over(image);
+    sixty_fps(image);
     poke(image);
     const char *list=getenv("DECEPTION_TRACE_CALLS");
     if (!list || !*list) return;

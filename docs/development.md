@@ -86,9 +86,17 @@ import bound to a GOT slot.
 The game runs at 30 FPS, as on PS4: its logic advances one step per flip, and it flips every second
 vblank of a 60 Hz video out. The engine also holds a dormant 60 FPS mode
 (`DECEPTION_POKE=1f561=7f,1f903=7f,1f589=9090` turns it on: the frame interval it asks for becomes 1
-and the branch that keeps 2 is skipped), but the logic does not scale its step with it: a two-second
-walk covers twice the distance and the menus repeat keys twice as fast. So no frame rate setting is
-offered; the vblank stays at 60 Hz (`GetVblankFrequency`).
+and the branch that keeps 2 is skipped), but that only paces it: the logic keeps its 30 FPS steps, so a two-second
+walk covers twice the distance and the menus repeat keys twice as fast. The vblank stays at 60 Hz
+(`GetVblankFrequency`).
+
+`game_fps=60` (experimental, `sixty_fps` in src/runtime_game.c) turns on what the engine has for it. Its
+time object at 0xab5108 holds a mode at +0x58 (2 for 30 FPS, 1 for 60; the flip rate, frame counts, key
+repeat and about 30 functions follow it) and the step in seconds at +0x10, which the game writes as 1/30 at
+each frame. With the mode at 1 and the step at 1/60 the game keeps its speed: in a battle the run covers
+about 10.5 units a frame instead of 21 and the same distance over the same time, and held keys repeat every
+4 frames after 15 instead of 2 after 7. A screen that counts plain frames without asking for the mode would
+still run fast. The steps are fixed, so a PC that cannot hold 60 plays in slow motion.
 
 ## Render resolution and aspect ratio
 

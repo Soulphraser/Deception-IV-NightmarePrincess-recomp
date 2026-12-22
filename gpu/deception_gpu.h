@@ -52,6 +52,8 @@ int deception_hdr(void);
 /* 1 when settings.ini skip_intro (DECEPTION_SKIP_INTRO, default on) is on: the game starts at its
  * title screen (src/runtime_game.c, skip_intro). Valid once deception_gpu_init returned. */
 int deception_skip_intro(void);
+/* settings.ini game_fps: 30, or 60 (experimental). Read once, before the game starts. */
+int deception_game_fps(void);
 /* sceCommonDialogInitialize ran (runtime_services.c): the upstream dialog libraries check it. */
 void deception_gpu_common_dialog_initialized(void);
 /* Speaker layout for the game's 7.1 audio (settings.ini audio_channels): 0 automatic (the

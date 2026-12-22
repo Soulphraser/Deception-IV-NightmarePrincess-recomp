@@ -10,6 +10,7 @@
 
 int deception_gpu_overlay_captures_input(void) { return 0; }
 int deception_skip_intro(void) { return 0; }
+int deception_game_fps(void) { return 30; }
 int deception_display_settings_is_open(void) { return 0; }
 void deception_display_settings_open(void) {}
 void deception_exit_prompt_open(void) {}

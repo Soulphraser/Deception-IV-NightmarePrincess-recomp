@@ -202,6 +202,10 @@ struct Values {
     int startup_anisotropy = 0;
     /// FPS counter in the top-left corner (key fps_counter, DECEPTION_FPS_COUNTER; off by default).
     std::atomic<bool> fps_counter{false};
+    /// Frames a second the game runs at (key game_fps): 30, the game's own, or 60, its engine's unused
+    /// 60 FPS mode (src/runtime_game.c, sixty_fps): experimental, applied as the game starts.
+    std::atomic<int> game_fps{30};
+    int startup_game_fps = 30;
     /// Drawn size of the shadow map as a multiple of the game's 4096x4096 (key shadow_quality): 1 or 2.
     std::atomic<int> shadow_quality{1};
     /// The chime with a trophy's unlock card (key trophy_sound, DECEPTION_TROPHY_SOUND; on by default).

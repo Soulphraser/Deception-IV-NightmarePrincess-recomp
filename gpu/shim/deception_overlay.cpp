@@ -155,7 +155,7 @@ std::atomic<bool> manual_open{false};
 std::string manual_url;
 int trophy_focus = 0; ///< imgui_mutex held
 enum DisplayRow : int {
-    RowMode, RowResolution, RowMonitor, RowVsync, RowInternal, RowUpscale, RowAntiAliasing, RowAnisotropy, RowShadows, RowFps,
+    RowMode, RowResolution, RowMonitor, RowVsync, RowGameFps, RowInternal, RowUpscale, RowAntiAliasing, RowAnisotropy, RowShadows, RowFps,
     RowSharpen, RowBrightness, RowContrast, RowSaturation, RowPictureReset,
     RowVolume, RowMute, RowSpeakers, RowTrophySound,
     RowIcons, RowDeadzone, RowVibration,
@@ -168,7 +168,7 @@ struct DisplayTab {
     std::vector<int> rows;
 };
 const std::array<DisplayTab, 5> DisplayTabs{{
-    {"Display", {RowMode, RowResolution, RowMonitor, RowVsync, RowInternal, RowUpscale, RowAntiAliasing, RowAnisotropy, RowShadows, RowFps}},
+    {"Display", {RowMode, RowResolution, RowMonitor, RowVsync, RowGameFps, RowInternal, RowUpscale, RowAntiAliasing, RowAnisotropy, RowShadows, RowFps}},
     {"Picture", {RowBrightness, RowContrast, RowSaturation, RowSharpen, RowPictureReset}},
     {"Audio", {RowVolume, RowMute, RowSpeakers, RowTrophySound}},
     {"Controls", {RowIcons, RowDeadzone, RowVibration}},
@@ -483,6 +483,7 @@ void ChangeDisplayRow(int row, int delta) {
         s.anisotropy = DeceptionSettings::AnisotropyLevels[(at + delta + n) % n];
         break;
     }
+    case RowGameFps: s.game_fps = s.game_fps == 60 ? 30 : 60; break; // used from the next start
     case RowFps: s.fps_counter = !s.fps_counter; break;
     case RowShadows: // the renderer switches at the next shadow pass
         s.shadow_quality = 1 + (s.shadow_quality - 1 + delta + DeceptionSettings::ShadowQualityCount) % DeceptionSettings::ShadowQualityCount;
@@ -651,6 +652,12 @@ DisplayRowText DisplayRowAt(int row) {
                            "game's own. Applies the next time the game starts.";
         if (level != s.startup_anisotropy) help += " Restart the game to see this change.";
         return {"Anisotropic filtering", level ? std::to_string(level) + "x" : "Off (game's)", help};
+    }
+    case RowGameFps: {
+        std::string help = "EXPERIMENTAL. The game was made for 30 FPS. 60 is smoother at the same game speed, but something "
+                           "may still move too fast or too slow. If your PC cannot hold 60, the game slows down.";
+        if (s.game_fps != s.startup_game_fps) help += " Restart the game to see this change.";
+        return {"Frame rate", s.game_fps == 60 ? "60 FPS (experimental)" : "30 FPS (game's)", help};
     }
     case RowShadows:
         return {"Shadows", std::string(DeceptionSettings::ShadowQualityNames[std::clamp(s.shadow_quality.load(), 1, DeceptionSettings::ShadowQualityCount) - 1]),
@@ -875,6 +882,7 @@ std::string RestartChanges() {
         const DisplayRowText text = DisplayRowAt(row);
         list += (list.empty() ? "" : ", ") + std::string(text.label) + ": " + text.value;
     };
+    if (s.game_fps != s.startup_game_fps) add(RowGameFps);
     if (s.anisotropy != s.startup_anisotropy) add(RowAnisotropy);
     if (startup_audio_channels >= 0 && s.audio_channels != startup_audio_channels) add(RowSpeakers);
     return list;
