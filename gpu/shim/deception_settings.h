@@ -112,6 +112,10 @@ inline constexpr int InternalResolutions[] = {1080, 1440, 2160};
 inline constexpr int InternalResolutionCount = 3;
 inline constexpr std::string_view InternalResolutionNames[InternalResolutionCount] = {"1080p (game's)", "1440p", "4K"};
 
+/// Names for the shadow_quality values 1 and 2.
+inline constexpr int ShadowQualityCount = 2;
+inline constexpr std::string_view ShadowQualityNames[ShadowQualityCount] = {"Normal (game's)", "High"};
+
 /// Post-process anti-aliasing of the game's picture before it is scaled (key anti_aliasing,
 /// DECEPTION_ANTI_ALIASING): none (the default), FXAA 3.11 quality or SMAA 1x (high preset).
 enum AntiAliasing : int { AntiAliasingOff, AntiAliasingFxaa, AntiAliasingSmaa, AntiAliasingCount };
@@ -198,6 +202,8 @@ struct Values {
     int startup_anisotropy = 0;
     /// FPS counter in the top-left corner (key fps_counter, DECEPTION_FPS_COUNTER; off by default).
     std::atomic<bool> fps_counter{false};
+    /// Drawn size of the shadow map as a multiple of the game's 4096x4096 (key shadow_quality): 1 or 2.
+    std::atomic<int> shadow_quality{1};
     /// The chime with a trophy's unlock card (key trophy_sound, DECEPTION_TROPHY_SOUND; on by default).
     std::atomic<bool> trophy_sound{true};
     /// HDR output (key hdr, DECEPTION_HDR; off by default): the game is told the display takes
@@ -217,6 +223,9 @@ std::vector<std::pair<std::string, std::string>> Current();
 /// Lines the game's full-size passes draw with, for the renderer.
 inline int InternalLines() {
     return Get().internal_resolution.load(std::memory_order_relaxed);
+}
+inline int ShadowScale() {
+    return Get().shadow_quality.load(std::memory_order_relaxed);
 }
 
 /// Reads the file, then the environment overrides. Called once at start. When the save folder has

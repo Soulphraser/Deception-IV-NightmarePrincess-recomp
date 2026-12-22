@@ -111,6 +111,8 @@ void Set(Values& v, const std::string& key, const std::string& value) {
             if (i >= l) level = l;
         }
         v.anisotropy = level;
+    } else if (key == "shadow_quality") {
+        v.shadow_quality = value == "2" || value == "high" ? 2 : 1;
     } else if (key == "trophy_sound") {
         v.trophy_sound = Truthy(value);
     } else if (key == "fps_counter") {
@@ -156,6 +158,7 @@ std::vector<std::pair<std::string, std::string>> DisplayKeys() {
         {"anti_aliasing", std::string(AntiAliasingKeys[std::clamp(v.anti_aliasing.load(), 0, AntiAliasingCount - 1)])},
         {"anisotropic_filtering", std::to_string(v.anisotropy.load())},
         {"fps_counter", v.fps_counter ? "1" : "0"},
+        {"shadow_quality", std::to_string(v.shadow_quality.load())},
         {"trophy_sound", v.trophy_sound ? "1" : "0"},
         {"hdr", v.hdr ? "1" : "0"},
     };
@@ -291,6 +294,7 @@ void Load() {
         {"DECEPTION_ANTI_ALIASING", "anti_aliasing"},
         {"DECEPTION_ANISOTROPIC_FILTERING", "anisotropic_filtering"},
         {"DECEPTION_FPS_COUNTER", "fps_counter"},
+        {"DECEPTION_SHADOW_QUALITY", "shadow_quality"},
         {"DECEPTION_TROPHY_SOUND", "trophy_sound"},
     };
     for (const auto& [env, key] : env_keys) {

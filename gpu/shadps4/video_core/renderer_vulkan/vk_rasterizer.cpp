@@ -2629,6 +2629,11 @@ void Rasterizer::ScaleTargets(const GraphicsPipeline* pipeline, u32 num_colors) 
     }
     if (db_desc.first) {
         add(db_desc.first, true);
+        // The shadow map is drawn alone (key shadow_quality).
+        if (texture_cache.GetImage(db_desc.first).IsShadowMap()) {
+            lines = count == 1 ? VideoCore::Image::GuestLines * u32(DeceptionSettings::ShadowScale())
+                               : VideoCore::Image::GuestLines;
+        }
     }
     // A target this draw also samples is already in its descriptors: it stays as it is.
     for (u32 i = 0; i < count; ++i) {

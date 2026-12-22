@@ -106,15 +106,21 @@ struct Image {
     }
 
     /// deception: internal resolution (key internal_resolution). A 1920x1080 render target can have
-    /// backings of 1440 or 2160 lines besides its own; the guest side stays 1920x1080.
+    /// backings of 1440 or 2160 lines besides its own; the guest side stays 1920x1080. The shadow
+    /// map (key shadow_quality) is counted the same way: 2160 "lines" are twice its 4096.
     static constexpr u32 GuestLines = 1080;
 
     /// deception: whether Runtime::SetBackingLines may give the image a larger backing.
     bool IsScalable() const {
-        return info.size.width == 1920 && info.size.height == GuestLines && info.size.depth == 1 &&
+        return ((info.size.width == 1920 && info.size.height == GuestLines) || IsShadowMap()) && info.size.depth == 1 &&
                info.resources.levels == 1 && info.resources.layers == 1 && info.num_samples == 1 &&
                info.guest_samples <= 1 && !info.props.is_block &&
                !info.props.is_volume && backing && backing->num_samples == 1;
+    }
+
+    /// deception: the game's one shadow map, a 4096x4096 depth image.
+    bool IsShadowMap() const {
+        return info.props.is_depth && info.size.width == 4096 && info.size.height == 4096;
     }
 
     /// deception: a size in guest pixels as pixels of the current backing.

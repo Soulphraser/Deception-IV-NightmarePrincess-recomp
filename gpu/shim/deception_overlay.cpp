@@ -154,7 +154,7 @@ std::atomic<bool> manual_open{false};
 std::string manual_url;
 int trophy_focus = 0; ///< imgui_mutex held
 enum DisplayRow : int {
-    RowMode, RowResolution, RowMonitor, RowVsync, RowInternal, RowUpscale, RowAntiAliasing, RowAnisotropy, RowFps,
+    RowMode, RowResolution, RowMonitor, RowVsync, RowInternal, RowUpscale, RowAntiAliasing, RowAnisotropy, RowShadows, RowFps,
     RowSharpen, RowBrightness, RowContrast, RowSaturation, RowPictureReset,
     RowVolume, RowMute, RowSpeakers, RowTrophySound,
     RowIcons, RowDeadzone, RowVibration,
@@ -167,7 +167,7 @@ struct DisplayTab {
     std::vector<int> rows;
 };
 const std::array<DisplayTab, 5> DisplayTabs{{
-    {"Display", {RowMode, RowResolution, RowMonitor, RowVsync, RowInternal, RowUpscale, RowAntiAliasing, RowAnisotropy, RowFps}},
+    {"Display", {RowMode, RowResolution, RowMonitor, RowVsync, RowInternal, RowUpscale, RowAntiAliasing, RowAnisotropy, RowShadows, RowFps}},
     {"Picture", {RowBrightness, RowContrast, RowSaturation, RowSharpen, RowPictureReset}},
     {"Audio", {RowVolume, RowMute, RowSpeakers, RowTrophySound}},
     {"Controls", {RowIcons, RowDeadzone, RowVibration}},
@@ -483,6 +483,9 @@ void ChangeDisplayRow(int row, int delta) {
         break;
     }
     case RowFps: s.fps_counter = !s.fps_counter; break;
+    case RowShadows: // the renderer switches at the next shadow pass
+        s.shadow_quality = 1 + (s.shadow_quality - 1 + delta + DeceptionSettings::ShadowQualityCount) % DeceptionSettings::ShadowQualityCount;
+        break;
     case RowTrophySound: s.trophy_sound = !s.trophy_sound; break;
     case RowTrophies: // Right, Enter or Cross opens the Trophies page over this one
         if (delta > 0) {
@@ -639,6 +642,10 @@ DisplayRowText DisplayRowAt(int row) {
         if (level != s.startup_anisotropy) help += " Restart the game to see this change.";
         return {"Anisotropic filtering", level ? std::to_string(level) + "x" : "Off (game's)", help};
     }
+    case RowShadows:
+        return {"Shadows", std::string(DeceptionSettings::ShadowQualityNames[std::clamp(s.shadow_quality.load(), 1, DeceptionSettings::ShadowQualityCount) - 1]),
+                "High draws the shadows at twice the detail in each direction, for cleaner outlines with fewer blocks. "
+                "Needs a little more from the graphics card. Applies at once."};
     case RowTrophySound:
         return {"Trophy sound", s.trophy_sound ? "On" : "Off",
                 "A soft chime when a trophy unlocks, with its card in the upper right corner."};
