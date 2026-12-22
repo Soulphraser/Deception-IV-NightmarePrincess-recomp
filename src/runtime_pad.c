@@ -16,6 +16,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <math.h>
 #include <pthread.h>
 #include <stdatomic.h>
 #include <time.h>
@@ -98,6 +99,18 @@ static void note_call(int kind, uint64_t start) {
         printf("Runtime: slow pad %s %.1f ms at %.3f s\n",names[kind],us/1e3,(start-__atomic_load_n(&slow_epoch,__ATOMIC_RELAXED))/1e6);
 }
 static uint8_t axis(int16_t v) { int x=(v+32768)>>8; return (uint8_t)(x<0 ? 0 : x>255 ? 255 : x); }
+/* settings.ini stick_deadzone: a stick within `percent` of its centre is centred, and what is left of
+ * its way covers the whole range, so slow movement stays possible. */
+static void stick(int16_t x, int16_t y, int percent, uint8_t *out_x, uint8_t *out_y) {
+    if (percent>0) {
+        const float fx=(float)x/32767.0f, fy=(float)y/32767.0f, length=sqrtf(fx*fx+fy*fy), dead=(float)percent/100.0f;
+        const float scale=length<=dead ? 0.0f : (length-dead)/(1.0f-dead)/length;
+        const float sx=fx*scale*32767.0f, sy=fy*scale*32767.0f;
+        x=(int16_t)(sx<-32768.0f ? -32768.0f : sx>32767.0f ? 32767.0f : sx);
+        y=(int16_t)(sy<-32768.0f ? -32768.0f : sy>32767.0f ? 32767.0f : sy);
+    }
+    *out_x=axis(x); *out_y=axis(y);
+}
 static uint8_t trigger(int16_t v) { int x=v>>7; return (uint8_t)(x<0 ? 0 : x>255 ? 255 : x); }
 static uint16_t touch_axis(float v, int max) {
     return (uint16_t)(v<=0.0f ? 0 : v>=1.0f ? max : (int)(v*max+0.5f));
@@ -134,9 +147,25 @@ static void play_click(PadData *d) {
 
 /* Host thread: the open gamepad, closing it when it is gone or the pad file asked for a reconnect,
  * and looking for one every 100 ms while there is none. */
+/* Whose button symbols fit the pad (button_icons=auto). A Steam Deck's own controls come through
+ * Steam as an Xbox pad: Steam says SteamDeck=1 to what it starts, and without Steam the pad has
+ * Valve's ids. The Deck's symbols stay when another pad of the Xbox kind is plugged into it. */
+static int controller_family(SDL_Gamepad *g) {
+    if (!g) return 0;
+    const char *deck=getenv("SteamDeck");
+    switch (SDL_GetGamepadType(g)) {
+    case SDL_GAMEPAD_TYPE_PS3: case SDL_GAMEPAD_TYPE_PS4: case SDL_GAMEPAD_TYPE_PS5: return 0;
+    case SDL_GAMEPAD_TYPE_NINTENDO_SWITCH_PRO: case SDL_GAMEPAD_TYPE_NINTENDO_SWITCH_JOYCON_LEFT:
+    case SDL_GAMEPAD_TYPE_NINTENDO_SWITCH_JOYCON_RIGHT: case SDL_GAMEPAD_TYPE_NINTENDO_SWITCH_JOYCON_PAIR: return 3;
+    default: break;
+    }
+    if ((SDL_GetGamepadVendor(g)==0x28de && SDL_GetGamepadProduct(g)==0x1205) || (deck && !strcmp(deck,"1"))) return 2;
+    return 1;
+}
 static SDL_Gamepad *host_gamepad(SDL_Gamepad *g, uint64_t now, uint64_t *next_scan, uint8_t *connected_count) {
     if (g && (__atomic_exchange_n(&reconnect_wanted,0,__ATOMIC_ACQ_REL) || !SDL_GamepadConnected(g))) {
         SDL_CloseGamepad(g); g=NULL;
+        deception_gpu_controller(controller_family(g));
         pthread_mutex_lock(&host_lock); strcpy(gamepad_name,"none"); pthread_mutex_unlock(&host_lock);
         puts("Runtime: gamepad closed");
     }
@@ -152,6 +181,7 @@ static SDL_Gamepad *host_gamepad(SDL_Gamepad *g, uint64_t now, uint64_t *next_sc
         snprintf(gamepad_name,sizeof(gamepad_name),"%s",name ? name : "gamepad");
         pthread_mutex_unlock(&host_lock);
         printf("Runtime: gamepad connected: %s\n",name ? name : "gamepad");
+        deception_gpu_controller(controller_family(g));
     }
     SDL_free(ids);
     return g;
@@ -224,8 +254,9 @@ static void host_read(PadData *d, SDL_Gamepad *g, uint8_t connected_count) {
         for (size_t i=0;i<pad_map.count;++i)
             if (SDL_GetGamepadButton(g,(SDL_GamepadButton)pad_map.entries[i].source)) d->buttons|=pad_map.entries[i].ps;
         const uint32_t mapped=d->buttons;
-        d->left_x=axis(SDL_GetGamepadAxis(g,SDL_GAMEPAD_AXIS_LEFTX)); d->left_y=axis(SDL_GetGamepadAxis(g,SDL_GAMEPAD_AXIS_LEFTY));
-        d->right_x=axis(SDL_GetGamepadAxis(g,SDL_GAMEPAD_AXIS_RIGHTX)); d->right_y=axis(SDL_GetGamepadAxis(g,SDL_GAMEPAD_AXIS_RIGHTY));
+        const int dead=deception_gpu_stick_deadzone();
+        stick(SDL_GetGamepadAxis(g,SDL_GAMEPAD_AXIS_LEFTX),SDL_GetGamepadAxis(g,SDL_GAMEPAD_AXIS_LEFTY),dead,&d->left_x,&d->left_y);
+        stick(SDL_GetGamepadAxis(g,SDL_GAMEPAD_AXIS_RIGHTX),SDL_GetGamepadAxis(g,SDL_GAMEPAD_AXIS_RIGHTY),dead,&d->right_x,&d->right_y);
         d->l2=trigger(SDL_GetGamepadAxis(g,SDL_GAMEPAD_AXIS_LEFT_TRIGGER)); d->r2=trigger(SDL_GetGamepadAxis(g,SDL_GAMEPAD_AXIS_RIGHT_TRIGGER));
         if (d->l2>30) d->buttons|=BTN_L2;
         if (d->r2>30) d->buttons|=BTN_R2;
@@ -319,7 +350,8 @@ static void *host_thread(void *arg) {
         const uint32_t serial=rumble.serial;
         pthread_mutex_unlock(&host_lock);
         if (g && (serial!=rumble_serial || ((large || small) && start-rumble_sent>=500000))) {
-            SDL_RumbleGamepad(g,(uint16_t)(large*257u),(uint16_t)(small*257u),1000);
+            const unsigned strength=(unsigned)deception_gpu_vibration(); /* settings.ini vibration, in percent */
+            SDL_RumbleGamepad(g,(uint16_t)(large*257u*strength/100u),(uint16_t)(small*257u*strength/100u),1000);
             rumble_serial=serial; rumble_sent=start;
         }
         note_call(SLOW_HOST,start);
@@ -446,7 +478,6 @@ static void replay_sample(PadData *d) {
 /* settings.ini skip_intro: Cross taps that confirm the autosave notice (src/runtime_intro.c). */
 static void title_press(PadData *d) {
     if (runtime_intro_cross()) d->buttons|=BTN_CROSS;
-    if (runtime_intro_circle()) d->buttons|=BTN_CIRCLE;
 }
 
 /* After a dialog closes, buttons still held (the Cross that accepted a name) stay hidden until

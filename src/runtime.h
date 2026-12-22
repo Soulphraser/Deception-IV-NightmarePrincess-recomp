@@ -44,7 +44,7 @@ void runtime_memory_read_backing(uintptr_t address, void *data, uint64_t size);
  * beside the image). */
 void runtime_game_identify(const char *title_id, const char *app_version, const char *app0, const char *image_path);
 /* DECEPTION_TRACE_CALLS: log the return values of the listed call sites (development). */
-void runtime_game_trace_calls(unsigned char *image);
+void runtime_game_patch(unsigned char *image);
 const char *runtime_import_name(const char *name);
 uintptr_t runtime_rwlock_resolve(const char *name);
 void runtime_rwlock_report(void);
@@ -121,11 +121,6 @@ int runtime_kernel_neo_mode(void);
 void runtime_intro_start(const char *app0);
 void runtime_intro_archive_read(const char *guest_path, uint64_t offset, uint64_t size);
 int runtime_intro_cross(void);
-/* The title menu's UPLOAD/DOWNLOAD DATA open Display Settings (runtime_intro.c). */
-void runtime_intro_file_opened(const char *guest);
-void runtime_intro_online_check(void);
-void runtime_intro_online_done(void);
-int runtime_intro_circle(void);
 /* Recomp Achievements: the trophies as RecompLauncher achievements (runtime_achievements.c). */
 void runtime_ach_define(int id, int grade, const char *title, const char *detail);
 void runtime_ach_start(void);

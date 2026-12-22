@@ -267,7 +267,7 @@ add_executable(pad-test EXCLUDE_FROM_ALL ../tests/test_pad.c ${DECEPTION_COMPAT}
 set_target_properties(pad-test PROPERTIES C_STANDARD 11 C_EXTENSIONS OFF)
 target_compile_options(pad-test PRIVATE -UNDEBUG -Wall -Wextra -Werror)
 target_include_directories(pad-test PRIVATE .. ../src)
-target_link_libraries(pad-test PRIVATE PkgConfig::SDL3 ${DECEPTION_COMPAT_LIBS} -pthread)
+target_link_libraries(pad-test PRIVATE PkgConfig::SDL3 ${DECEPTION_COMPAT_LIBS} -pthread -lm)
 add_executable(audio-downmix-test EXCLUDE_FROM_ALL ../tests/test_audio_downmix.c ${DECEPTION_COMPAT})
 set_target_properties(audio-downmix-test PROPERTIES C_STANDARD 11 C_EXTENSIONS OFF)
 target_compile_options(audio-downmix-test PRIVATE -UNDEBUG -Wall -Wextra -Werror)

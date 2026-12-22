@@ -115,6 +115,13 @@ inline constexpr std::string_view AntiAliasingNames[AntiAliasingCount] = {"Off",
 inline constexpr int AnisotropyLevels[] = {0, 2, 4, 8, 16};
 inline constexpr int AnisotropyLevelCount = 5;
 
+/// Whose button symbols the game and the overlay show (key button_icons, DECEPTION_BUTTON_ICONS):
+/// automatic (the connected controller's) or a DeceptionIcons::Family, in its order.
+enum ButtonIcons : int { IconsAuto, IconsPlayStation, IconsXbox, IconsSteamDeck, IconsSwitch, ButtonIconsCount };
+inline constexpr std::string_view ButtonIconKeys[ButtonIconsCount] = {"auto", "playstation", "xbox", "steamdeck", "switch"};
+inline constexpr std::string_view ButtonIconNames[ButtonIconsCount] = {"Automatic", "PlayStation", "Xbox", "Steam Deck",
+                                                                       "Nintendo Switch"};
+
 struct Values {
     /// DeceptionGraphics::DisplayMode (key display_mode: windowed, borderless, fullscreen);
     /// borderless by default, so the picture is scaled to the desktop resolution.
@@ -151,6 +158,25 @@ struct Values {
     /// FSR 1 RCAS sharpening of the picture as the window shows it (key sharpening,
     /// DECEPTION_SHARPENING; on by default): the presenter reads it at each frame.
     std::atomic<bool> sharpening{true};
+    /// How strongly it sharpens, in percent (key sharpness, 10-100).
+    std::atomic<int> sharpness{85};
+    /// The picture's brightness, contrast (50-150) and saturation (0-200) in percent, 100 the game's
+    /// own: read by the presenter at each frame.
+    std::atomic<int> brightness{100}, contrast{100}, saturation{100};
+    /// The game's volume in percent (key volume, 0-100), and silence while another window has the
+    /// focus (key mute_unfocused): read by the audio ports at each buffer.
+    std::atomic<int> volume{100};
+    std::atomic<bool> mute_unfocused{false};
+    std::atomic<bool> window_focused{true}; ///< set by the window thread
+    /// Sticks closer to their centre than this, in percent, read as centred (key stick_deadzone, 0-40).
+    std::atomic<int> stick_deadzone{0};
+    /// The vibration's strength in percent (key vibration, 0 off).
+    std::atomic<int> vibration{100};
+    /// ButtonIcons (key button_icons).
+    std::atomic<int> button_icons{IconsAuto};
+    /// A copy of the saves is kept each time the game starts with new ones (key save_backups;
+    /// deception_backup.cpp).
+    std::atomic<bool> save_backups{true};
     /// Upscaling (key upscaling): read by the presenter at each frame.
     std::atomic<int> upscaling{UpscaleBilinear};
     /// AntiAliasing (key anti_aliasing): read by the presenter at each frame.

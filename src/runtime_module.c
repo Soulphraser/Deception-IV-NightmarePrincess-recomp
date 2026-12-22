@@ -2,6 +2,7 @@
  * image; the deferred ones (any in sce_module besides libc and Fios2) are mapped and relocated at
  * boot and started here on request, as shadPS4's Linker::LoadAndStartModule does. Handles are
  * table index + 1 (0 is the eboot). */
+#define _GNU_SOURCE /* pthread_getattr_np */
 #include "runtime.h"
 #include <stdio.h>
 #include <stdlib.h>
@@ -38,6 +39,14 @@ void runtime_guest_backtrace(char *out, size_t size, int max) {
     ULONG_PTR stack_low, stack_high;
     GetCurrentThreadStackLimits(&stack_low,&stack_high);
     if (high>stack_high) high=stack_high;
+#else
+    /* A thread's stack can end sooner (the game's job threads have small ones): reading on faults. */
+    pthread_attr_t attr; void *stack; size_t stack_size;
+    if (pthread_getattr_np(pthread_self(),&attr)) return;
+    const int known=!pthread_attr_getstack(&attr,&stack,&stack_size);
+    pthread_attr_destroy(&attr);
+    if (!known || low<(uintptr_t)stack || low>=(uintptr_t)stack+stack_size) return; /* a fiber's own stack */
+    if (high>(uintptr_t)stack+stack_size) high=(uintptr_t)stack+stack_size;
 #endif
     for (uintptr_t p=low; p+8<=high && max>0; p+=8) {
         uintptr_t v=*(const uintptr_t *)p;

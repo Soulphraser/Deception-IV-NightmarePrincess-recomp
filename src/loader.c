@@ -961,11 +961,11 @@ int main(int argc, char **argv) {
         t[18] = 0xff; t[19] = 0xe0;
     }
     /* Each import's first call goes to the log with its time ("Imports: first ..."), to see which
-     * system function a game screen or button reaches first (DECEPTION_TRACE_IMPORTS=0 turns this
-     * off). A function import becomes a stub: while its flag byte is clear it saves the argument
+     * system function a game screen or button reaches first (DECEPTION_TRACE_IMPORTS=1 turns this
+     * on). A function import becomes a stub: while its flag byte is clear it saves the argument
      * registers, logs, then jumps on; after that it only tests the byte. libc is left direct. */
     const char *trace_env=getenv("DECEPTION_TRACE_IMPORTS");
-    const int trace_imports=!cpu_only && !(trace_env && trace_env[0]=='0');
+    const int trace_imports=!cpu_only && trace_env && trace_env[0]=='1';
     unsigned char *first_stubs=trace_imports ? allocate(round_page((import_count+1)*FIRST_STUB)) : NULL;
     unsigned char *first_made=trace_imports ? calloc(import_count+1,1) : NULL;
     if (trace_imports) { first_call_names=names; first_call_flags=first_stubs; }
@@ -1066,7 +1066,7 @@ int main(int argc, char **argv) {
             modules[m].started=1;
         }
     }
-    runtime_game_trace_calls(image);
+    if (!cpu_only) runtime_game_patch(image);
     printf("Entering original x86-64 code at guest offset 0x%" PRIx64 "\n", entry);
     entered_game=1;
     if (!cpu_only) runtime_intro_start(app0);

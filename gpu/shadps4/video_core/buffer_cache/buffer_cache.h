@@ -103,6 +103,8 @@ public:
 
     /// Attempts to obtain a buffer without modifying the cache contents.
     [[nodiscard]] std::pair<const Buffer*, u64> ObtainBufferForImage(VAddr device_addr, u32 size);
+    /// deception: a staging copy of host data in place of the guest's (deception_icons.h).
+    [[nodiscard]] std::pair<const Buffer*, u64> StageForImage(const void* data, u32 size);
 
     /// Return true when a region is modified from the CPU
     [[nodiscard]] bool IsRegionCpuModified(VAddr addr, size_t size);

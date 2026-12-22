@@ -135,6 +135,48 @@
       "defaults": { "audio_channels": "auto" }
     },
     {
+      "id": "button_icons", "label": "Button symbols",
+      "help": "The buttons the game shows. Automatic follows the controller you are using; the buttons keep their places.",
+      "choices": [
+        { "label": "Automatic", "set": { "button_icons": "auto" } },
+        { "label": "PlayStation", "set": { "button_icons": "playstation" } },
+        { "label": "Xbox", "set": { "button_icons": "xbox" } },
+        { "label": "Steam Deck", "set": { "button_icons": "steamdeck" } },
+        { "label": "Nintendo Switch", "set": { "button_icons": "switch" } }
+      ],
+      "defaults": { "button_icons": "auto" }
+    },
+    {
+      "id": "volume", "label": "Volume",
+      "help": "The game's music, voices and sounds together.",
+      "choices": [
+        { "label": "100%", "set": { "volume": "100" } },
+        { "label": "75%", "set": { "volume": "75" } },
+        { "label": "50%", "set": { "volume": "50" } },
+        { "label": "25%", "set": { "volume": "25" } },
+        { "label": "Off", "set": { "volume": "0" } }
+      ],
+      "defaults": { "volume": "100" }
+    },
+    {
+      "id": "mute_unfocused", "label": "Mute in the background",
+      "help": "Silences the game while another window is in front.",
+      "choices": [
+        { "label": "Off", "set": { "mute_unfocused": "0" } },
+        { "label": "On", "set": { "mute_unfocused": "1" } }
+      ],
+      "defaults": { "mute_unfocused": "0" }
+    },
+    {
+      "id": "save_backups", "label": "Save backups",
+      "help": "Keeps the last 10 copies of your saves in the backups folder beside them.",
+      "choices": [
+        { "label": "On", "set": { "save_backups": "1" } },
+        { "label": "Off", "set": { "save_backups": "0" } }
+      ],
+      "defaults": { "save_backups": "1" }
+    },
+    {
       "id": "skip_intro", "label": "Intro",
       "help": "Skip goes past the logos, the autosave notice and \"Press ANY button\" to the title menu in about 6 seconds.",
       "choices": [

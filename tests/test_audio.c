@@ -17,6 +17,7 @@ uintptr_t runtime_lookup(const RuntimeExport *table, size_t count, const char *n
 }
 /* The menu's audio setting (deception_gpu.cpp): the layout that follows the device. */
 int deception_gpu_audio_channels(void) { return 0; }
+float deception_gpu_audio_gain(void) { return 1.0f; }
 
 #ifdef _WIN32
 static SDL_AudioStream *mock_fail_wasapi(SDL_AudioDeviceID dev, const SDL_AudioSpec *spec, SDL_AudioStreamCallback cb, void *user) {

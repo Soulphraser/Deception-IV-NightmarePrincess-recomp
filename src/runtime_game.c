@@ -91,7 +91,43 @@ static void poke(unsigned char *image) {
     }
 }
 
-void runtime_game_trace_calls(unsigned char *image) {
+/* The title menu's UPLOAD DATA and DOWNLOAD DATA copy the save to and from PSN, which is not there.
+ * They become SETTINGS and EXIT GAME: the menu's state for each (12 and 13 of the switch at
+ * 0xb43ff, which ask "This will overwrite..." first) calls the runner instead, then goes on where
+ * the game does after a "no" (0xb4972: the menu takes input again, state 2). Their labels are
+ * redrawn to match (gpu/shim/deception_icons.cpp). Another eboot build keeps the game's entries. */
+static ABI void title_settings(void) {
+    puts("Title menu: SETTINGS");
+    deception_display_settings_open();
+}
+static ABI void title_exit(void) {
+    puts("Title menu: EXIT GAME");
+    deception_exit_prompt_open();
+}
+static void title_entries(unsigned char *image) {
+    enum { RESUME=0xb4972, SIZE=17 };
+    static const struct { uint32_t at; unsigned char original[SIZE]; ABI void (*chosen)(void); } entries[]={
+        {0xb461b,{0x44,0x8b,0x73,0x18,0xe8,0x1c,0xc5,0x0a,0x00,0x41,0x83,0xfe,0x00,0x0f,0x84,0xaa,0x02},title_settings},
+        {0xb46b3,{0x83,0x7b,0x18,0x00,0x74,0x1a,0xe8,0x82,0xc4,0x0a,0x00,0x85,0xc0,0x0f,0x84,0x5d,0x02},title_exit},
+    };
+    static const unsigned char resume[]={0x48,0x8b,0x7b,0x20,0x48,0x85,0xff,0x74,0x07,0x31,0xf6,0xe8};
+    int known=!memcmp(image+RESUME,resume,sizeof(resume));
+    for (int i=0;i<2;++i) known=known && !memcmp(image+entries[i].at,entries[i].original,SIZE);
+    if (!known) { puts("Title menu: not the code this runner knows; UPLOAD DATA and DOWNLOAD DATA stay"); return; }
+    for (int i=0;i<2;++i) {
+        const uint64_t chosen=(uint64_t)(uintptr_t)entries[i].chosen;
+        const int32_t rel=(int32_t)(RESUME-(entries[i].at+SIZE));
+        unsigned char code[SIZE]={0x48,0xb8,[10]=0xff,[11]=0xd0,[12]=0xe9}; /* mov rax,chosen; call rax; jmp */
+        memcpy(code+2,&chosen,8);
+        memcpy(code+13,&rel,4);
+        write_code(image+entries[i].at,code,SIZE);
+    }
+    deception_gpu_title_labels();
+}
+
+/* loader.c, before the game's code starts: the changes to the image above, then the call traces. */
+void runtime_game_patch(unsigned char *image) {
+    title_entries(image);
     poke(image);
     const char *list=getenv("DECEPTION_TRACE_CALLS");
     if (!list || !*list) return;

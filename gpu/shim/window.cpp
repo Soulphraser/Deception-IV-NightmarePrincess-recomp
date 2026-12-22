@@ -436,6 +436,7 @@ bool WindowSDL::PollEvents() {
     }
     if (window) {
         const SDL_WindowFlags flags = SDL_GetWindowFlags(window);
+        DeceptionSettings::Get().window_focused.store((flags & SDL_WINDOW_INPUT_FOCUS) != 0, std::memory_order_relaxed);
         const bool min = (flags & (SDL_WINDOW_MINIMIZED | SDL_WINDOW_HIDDEN | SDL_WINDOW_OCCLUDED)) != 0;
         const bool was_min = is_minimized.exchange(min, std::memory_order_acq_rel);
         if (was_min && !min) {

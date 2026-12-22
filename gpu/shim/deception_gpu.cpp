@@ -1,4 +1,6 @@
 // deception: glue between the C loader and the vendored shadPS4 video core.
+#include "deception_backup.h"
+#include "deception_icons.h"
 #include "deception_overlay.h"
 #include "deception_png.h"
 #include "deception_settings.h"
@@ -250,6 +252,7 @@ bool DeceptionWaitForVblank() {
 
 extern "C" int deception_gpu_init(const DeceptionGpuConfig* config) {
     DeceptionSettings::Load();
+    if (config->user_dir && DeceptionSettings::Get().save_backups) DeceptionBackup::Run(config->user_dir);
     g_sdk_version = config->sdk_version;
 #ifdef _WIN32
     if (config->user_dir && !std::getenv("DECEPTION_GPU_USER_DIR")) _putenv_s("DECEPTION_GPU_USER_DIR", config->user_dir);
@@ -402,6 +405,26 @@ extern "C" int deception_gpu_audio_channels(void) {
     return DeceptionSettings::Get().audio_channels.load(std::memory_order_relaxed);
 }
 
+extern "C" float deception_gpu_audio_gain(void) {
+    const auto& s = DeceptionSettings::Get();
+    if (s.mute_unfocused.load(std::memory_order_relaxed) && !s.window_focused.load(std::memory_order_relaxed)) return 0.0f;
+    // Loudness is felt on a curve: the square of the slider sounds even from end to end.
+    const float v = float(s.volume.load(std::memory_order_relaxed)) / 100.0f;
+    return v * v;
+}
+
+extern "C" int deception_gpu_stick_deadzone(void) {
+    return DeceptionSettings::Get().stick_deadzone.load(std::memory_order_relaxed);
+}
+
+extern "C" int deception_gpu_vibration(void) {
+    return DeceptionSettings::Get().vibration.load(std::memory_order_relaxed);
+}
+
+extern "C" void deception_gpu_controller(int family) {
+    if (family >= 0 && family < DeceptionIcons::FamilyCount) DeceptionIcons::SetController(DeceptionIcons::Family(family));
+}
+
 extern "C" int deception_gpu_overlay_captures_input(void) {
     return DeceptionOverlay::CapturesInput() ? 1 : 0;
 }
@@ -416,6 +439,10 @@ extern "C" int deception_display_settings_is_open(void) {
 
 extern "C" void deception_exit_prompt_open(void) {
     DeceptionOverlay::OpenExitPrompt();
+}
+
+extern "C" void deception_gpu_title_labels(void) {
+    DeceptionIcons::EnableLabels();
 }
 
 extern "C" void deception_gpu_request_quit(void) {

@@ -5,6 +5,20 @@ Each release's section becomes the text of its GitHub release (`tools/release_no
 tagging: a tag without one does not publish. Keep each entry on one line: GitHub shows a line break
 in release text as a break.
 
+## v0.2.11
+
+- **Early beta (pre-release).**
+- **Title menu:** UPLOAD DATA is now **SETTINGS** and DOWNLOAD DATA is **EXIT GAME**, relabelled in the menu's own style (English, French, German). Choosing them opens the settings page or asks "Exit Deception?" at once. Until now they still asked the game's own "This will overwrite..." question first, so the settings page seemed never to open.
+- **Button symbols:** the game's button hints now match your controller: Xbox, Steam Deck, Nintendo Switch or PlayStation, in menus, battles and tutorials. Automatic by default and changeable while you play (Controls tab, or `button_icons`). The buttons keep their places; only the symbols change.
+- **Settings page in tabs:** Display, Picture, Audio, Controls and Extras (LB/RB, Q/E or a click).
+- New picture settings: brightness, contrast, saturation and sharpening strength.
+- New audio settings: volume, and silence while another window is in front. Speakers can be chosen on the page too.
+- New control settings: stick deadzone and vibration strength.
+- **F12** saves a screenshot to the `screenshots` folder beside your saves.
+- **Save backups:** a start that finds new saves copies them to `backups` beside them first, and keeps the last 10. On by default.
+- Fixed: on Linux and Steam Deck, v0.2.5 to v0.2.10 could crash at the autosave notice.
+- The log no longer names every system function the game calls (`DECEPTION_TRACE_IMPORTS=1` brings it back).
+
 ## v0.2.10
 
 - **Early beta (pre-release).**

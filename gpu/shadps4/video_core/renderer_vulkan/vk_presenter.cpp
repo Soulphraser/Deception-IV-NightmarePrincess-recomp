@@ -12,6 +12,7 @@
 #include "video_core/buffer_cache/buffer.h"
 #include "video_core/renderdoc.h"
 #include "video_core/renderer_vulkan/vk_platform.h"
+#include "deception_icons.h"
 #include "deception_overlay.h"
 #include "deception_graphics.h"
 #include "deception_settings.h"
@@ -204,7 +205,12 @@ bool ScreenshotToRgba8(const u8* src, u32 width, u32 height, vk::Format format, 
 }
 
 std::filesystem::path ScreenshotPath() {
-    const auto& dir = Common::FS::GetUserPath(Common::FS::PathType::ScreenshotsDir);
+    // deception: beside the saves (the GPU library's own folder is the shader cache).
+    const char* save_dir = std::getenv("DECEPTION_USER_DIR");
+    const std::filesystem::path dir =
+        save_dir && *save_dir
+            ? std::filesystem::path{reinterpret_cast<const char8_t*>(save_dir)} / "screenshots"
+            : Common::FS::GetUserPath(Common::FS::PathType::ScreenshotsDir);
     std::error_code ec;
     std::filesystem::create_directories(dir, ec);
     std::string serial{Common::ElfInfo::Instance().GameSerial()};
@@ -650,6 +656,10 @@ Frame* Presenter::PrepareFrame(const Libraries::VideoOut::BufferAttributeGroup& 
                     static_cast<unsigned long long>(cpu_address));
     }
     auto desc = VideoCore::TextureCache::ImageDesc{attribute, cpu_address};
+    // deception: the controller or button_icons changed: the game's button symbols are uploaded again.
+    for (const auto& [address, size] : DeceptionIcons::TakeStale()) {
+        texture_cache.InvalidateMemory(address, size);
+    }
     const VideoCore::ImageId image_id = texture_cache.FindImage(desc);
     texture_cache.UpdateImage(image_id);
 
@@ -734,12 +744,15 @@ Frame* Presenter::PrepareFrame(const Libraries::VideoOut::BufferAttributeGroup& 
     // deception: AMD FSR 1 EASU instead of bilinear filtering when the picture is enlarged.
     pp_settings.easu =
         display.upscaling.load(std::memory_order_relaxed) == DeceptionSettings::UpscaleFsr1 ? 1 : 0;
+    pp_settings.brightness = float(display.brightness.load(std::memory_order_relaxed)) / 100.0f;
+    pp_settings.contrast = float(display.contrast.load(std::memory_order_relaxed)) / 100.0f;
+    pp_settings.saturation = float(display.saturation.load(std::memory_order_relaxed)) / 100.0f;
     // deception: with sharpening on, the post process pass draws into the RCAS pass's image and
     // RCAS draws that into the frame.
     if (display.sharpening.load(std::memory_order_relaxed)) {
         pp_pass.Render(cmdbuf, image_view, image_size, rcas_pass.Input(cmdbuf, draw_scheduler, *frame),
                        pp_settings);
-        rcas_pass.Render(cmdbuf, *frame, HostPasses::RcasPass::DefaultSharpness);
+        rcas_pass.Render(cmdbuf, *frame, float(display.sharpness.load(std::memory_order_relaxed)) / 100.0f);
     } else {
         pp_pass.Render(cmdbuf, image_view, image_size, *frame, pp_settings);
     }

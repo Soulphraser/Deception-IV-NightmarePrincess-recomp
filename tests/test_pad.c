@@ -13,6 +13,9 @@ int deception_skip_intro(void) { return 0; }
 int deception_display_settings_is_open(void) { return 0; }
 void deception_display_settings_open(void) {}
 void deception_exit_prompt_open(void) {}
+int deception_gpu_stick_deadzone(void) { return 0; }
+int deception_gpu_vibration(void) { return 100; }
+void deception_gpu_controller(int family) { (void)family; }
 uintptr_t runtime_lookup(const RuntimeExport *table, size_t count, const char *name) {
     (void)table; (void)count; (void)name;
     return 0;
@@ -62,6 +65,15 @@ static void test_default_keyboard(void) {
     assert(press(NULL,0).buttons==0);
 }
 
+/* stick_deadzone: centred inside it, the full range still reached outside. */
+static void test_stick_deadzone(void) {
+    uint8_t x, y;
+    stick(3000,-2000,0,&x,&y); assert(x==axis(3000) && y==axis(-2000));
+    stick(3000,-2000,15,&x,&y); assert(x==128 && y==128);
+    stick(32767,0,15,&x,&y); assert(x==255 && y==128);
+    stick(0,-32768,40,&x,&y); assert(x==128 && y==0);
+    stick(8000,0,15,&x,&y); assert(x>128 && x<axis(8000));
+}
 static void test_pad_buttons(void) {
     assert(sources_of(&pad_map,CLICK)==1); /* Back/View clicks the touchpad */
     assert(sources_of(&pad_map,BTN_CROSS)==1 && sources_of(&key_map,BTN_CROSS)==3);
@@ -70,6 +82,7 @@ static void test_pad_buttons(void) {
 int main(void) {
     test_default_keyboard();
     test_pad_buttons();
+    test_stick_deadzone();
     puts("pad tests passed");
     return 0;
 }

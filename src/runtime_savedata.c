@@ -211,14 +211,6 @@ static int32_t mount(int32_t user, const char *title, const DirName *dir, uint32
            exists ? "existing" : "created",(mode & MODE_RDONLY) ? ", read-only" : "");
     /* A game save read (not the system file): RecompLauncher's Ranked rules want to know. */
     if (exists && (mode & MODE_RDONLY) && strncmp(dir->data,"system",6)) runtime_ach_save_loaded();
-    /* Who reads the save (the title menu's CONTINUE, UPLOAD DATA and DOWNLOAD DATA all do): the
-     * first read-only mounts name their guest callers. */
-    static int traced;
-    if ((mode & MODE_RDONLY) && traced<12) {
-        ++traced;
-        char frames[512]; runtime_guest_backtrace(frames,sizeof(frames),10);
-        printf("Runtime: save data read from %s\n",frames);
-    }
     return 0;
 }
 static ABI int32_t save_mount2(const Mount2 *m, MountResult *result) {

@@ -87,12 +87,12 @@ deception-saves.exe converts your PS4, PS3 or PS Vita save (decrypted) to this p
 Run deception-setup.exe again to change the game or save folder. After unpacking a newer release
 over this folder, run it once more: it keeps your folders and settings.
 
-In the game: Esc, or Select (Share/View) or Start held for 1.5 seconds, opens the display settings
-(window, resolution, VSync, sharpening, upscaling,
-anti-aliasing, anisotropic filtering, FPS counter); F4, or Select and Start together, asks to close the game.
+In the game: Esc, or Select (Share/View) or Start held for 1.5 seconds, opens the settings
+(display, picture, audio, controls, trophies, save backups), as does SETTINGS on the title menu.
+F12 takes a screenshot (screenshots folder of your save folder); F4, or Select and Start together, asks to close the game.
 
 settings.ini (made by the setup) holds the window, audio and control options; one in your save
-folder is read instead, and the display settings save there. If the game stops, the reason is in
+folder is read instead, and the in-game settings save there. If the game stops, the reason is in
 deception.log, in the log folder of your save folder. Shader caches are kept in the shaders
 folder here.
 
@@ -116,12 +116,12 @@ shadPS4's <game>-patch and dlc/CUSA02859 folders work as they are. No game files
 Run deception-setup again to change the game or save folder. After unpacking a newer release
 over this folder, run it once more: it keeps your folders and settings.
 
-In the game: Esc, or Select (Share/View) or Start held for 1.5 seconds, opens the display settings
-(window, resolution, VSync, sharpening, upscaling,
-anti-aliasing, anisotropic filtering, FPS counter); F4, or Select and Start together, asks to close the game.
+In the game: Esc, or Select (Share/View) or Start held for 1.5 seconds, opens the settings
+(display, picture, audio, controls, trophies, save backups), as does SETTINGS on the title menu.
+F12 takes a screenshot (screenshots folder of your save folder); F4, or Select and Start together, asks to close the game.
 
 settings.ini (made by the setup) holds the window, audio and control options; one in your save
-folder is read instead, and the display settings save there. If the game stops, the reason is in
+folder is read instead, and the in-game settings save there. If the game stops, the reason is in
 deception.log, in the log folder of your save folder. Shader caches are kept in the shaders
 folder here.
 

@@ -14,6 +14,7 @@ uintptr_t runtime_lookup(const RuntimeExport *table, size_t count, const char *n
 /* The menu's setting, as deception_gpu.cpp would serve it. */
 static int stub_mode=MODE_AUTO;
 int deception_gpu_audio_channels(void) { return stub_mode; }
+float deception_gpu_audio_gain(void) { return 1.0f; }
 /* The menu's pause (deception_gpu.cpp): never paused here. */
 void deception_gpu_wait_while_paused(void) {}
 

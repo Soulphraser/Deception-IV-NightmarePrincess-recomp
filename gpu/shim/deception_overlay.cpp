@@ -24,6 +24,8 @@
 #include "imgui.h"
 #include "imgui_internal.h" // RegisterUserTexture (save pictures)
 #include "imgui_impl_vulkan.h"
+#include "deception_icons.h"
+#include "video_core/renderdoc.h"
 #include "../deception_gpu.h"
 #include "video_core/renderer_vulkan/vk_instance.h"
 #include "video_core/renderer_vulkan/vk_scheduler.h"
@@ -110,6 +112,7 @@ struct DisplayHit {
     float x0 = 0, x1 = 0, panel_y0 = 0, panel_y1 = 0, panel_x0 = 0, panel_x1 = 0;
     float y0[32] = {}, y1[32] = {}, value_x[32] = {};
     int rows = 0;
+    float tab_y0 = 0, tab_y1 = 0, tab_x0[8] = {}, tab_x1[8] = {};
 } display_hit;
 bool display_dirty = false;
 // A window size being chosen on the panel: the window takes it once the row has rested for a
@@ -144,9 +147,28 @@ std::atomic<bool> manual_open{false};
 std::string manual_url;
 int trophy_focus = 0; ///< imgui_mutex held
 enum DisplayRow : int {
-    RowMode, RowResolution, RowMonitor, RowVsync, RowSharpen, RowUpscale, RowAntiAliasing, RowAnisotropy, RowFps,
-    RowTrophySound, RowTrophies, RowCount
+    RowMode, RowResolution, RowMonitor, RowVsync, RowUpscale, RowAntiAliasing, RowAnisotropy, RowFps,
+    RowSharpen, RowBrightness, RowContrast, RowSaturation, RowPictureReset,
+    RowVolume, RowMute, RowSpeakers, RowTrophySound,
+    RowIcons, RowDeadzone, RowVibration,
+    RowBackups, RowScreenshot, RowTrophies, RowCount
 };
+// The settings page's tabs (L1/R1, Q/E or the mouse) and the rows of each; display_row counts within
+// the tab shown. Both are guarded by imgui_mutex.
+struct DisplayTab {
+    const char* name;
+    std::vector<int> rows;
+};
+const std::array<DisplayTab, 5> DisplayTabs{{
+    {"Display", {RowMode, RowResolution, RowMonitor, RowVsync, RowUpscale, RowAntiAliasing, RowAnisotropy, RowFps}},
+    {"Picture", {RowBrightness, RowContrast, RowSaturation, RowSharpen, RowPictureReset}},
+    {"Audio", {RowVolume, RowMute, RowSpeakers, RowTrophySound}},
+    {"Controls", {RowIcons, RowDeadzone, RowVibration}},
+    {"Extras", {RowTrophies, RowScreenshot, RowBackups}},
+}};
+int display_tab = 0;
+const std::vector<int>& TabRows() { return DisplayTabs[size_t(display_tab)].rows; }
+int startup_audio_channels = -1; ///< the speakers the game opened its sound with
 // The pages' fonts (InitImGui): headings, and rows and sentences.
 ImFont* title_font = nullptr;
 ImFont* text_font = nullptr;
@@ -395,7 +417,39 @@ void ChangeDisplayRow(int row, int delta) {
         pending_vsync_since = std::chrono::steady_clock::now();
         break;
     }
-    case RowSharpen: s.sharpening = !s.sharpening; break;
+    case RowSharpen: { // Off, then 10% to 100%
+        const int next = std::clamp((s.sharpening ? (s.sharpness + 5) / 10 : 0) + delta, 0, 10);
+        s.sharpening = next > 0;
+        if (next > 0) s.sharpness = next * 10;
+        break;
+    }
+    case RowBrightness: s.brightness = std::clamp(s.brightness + delta * 5, 50, 150); break;
+    case RowContrast: s.contrast = std::clamp(s.contrast + delta * 5, 50, 150); break;
+    case RowSaturation: s.saturation = std::clamp(s.saturation + delta * 10, 0, 200); break;
+    case RowPictureReset:
+        if (delta <= 0) return;
+        s.brightness = s.contrast = s.saturation = 100;
+        s.sharpening = true;
+        s.sharpness = 85;
+        break;
+    case RowVolume: s.volume = std::clamp(s.volume + delta * 5, 0, 100); break;
+    case RowMute: s.mute_unfocused = !s.mute_unfocused; break;
+    case RowSpeakers: {
+        constexpr int n = DeceptionSettings::AudioChannelsCount;
+        s.audio_channels = (s.audio_channels + delta + n) % n;
+        break;
+    }
+    case RowIcons: {
+        constexpr int n = DeceptionSettings::ButtonIconsCount;
+        s.button_icons = (s.button_icons + delta + n) % n;
+        break;
+    }
+    case RowDeadzone: s.stick_deadzone = std::clamp(s.stick_deadzone + delta * 5, 0, 40); break;
+    case RowVibration: s.vibration = std::clamp(s.vibration + delta * 10, 0, 100); break;
+    case RowBackups: s.save_backups = !s.save_backups; break;
+    case RowScreenshot: // Right, Enter or Cross takes one: the game's picture, without this page
+        if (delta > 0) VideoCore::RequestScreenshot(VideoCore::ScreenshotRequest::GameOnly);
+        return;
     case RowUpscale:
         s.upscaling = (s.upscaling + delta + DeceptionSettings::UpscalingCount) % DeceptionSettings::UpscalingCount;
         break;
@@ -443,6 +497,8 @@ struct DisplayRowText {
     bool enabled = true; ///< applies in the current window mode; else greyed out and skipped
 };
 
+std::string Percent(int value) { return std::to_string(value) + "%"; }
+
 DisplayRowText DisplayRowAt(int row) {
     auto& s = DeceptionSettings::Get();
     switch (row) {
@@ -477,9 +533,52 @@ DisplayRowText DisplayRowAt(int row) {
                 "least delay."};
     }
     case RowSharpen:
-        return {"Sharpening", s.sharpening ? "On" : "Off",
-                "AMD FSR 1 RCAS sharpening of the picture at the window's size: crisper edges and detail, "
-                "without halos. Costs well under a millisecond a frame. Applies at once; F9 switches it over the game."};
+        return {"Sharpening", s.sharpening ? Percent(s.sharpness) : "Off",
+                "AMD FSR 1 RCAS sharpening: crisper edges and detail, without halos. F9 switches it on and off "
+                "over the game."};
+    case RowBrightness:
+        return {"Brightness", Percent(s.brightness),
+                "Higher lifts the dark rooms; black stays black and white stays white. 100% is the game's own."};
+    case RowContrast:
+        return {"Contrast", Percent(s.contrast), "The difference between light and dark. 100% is the game's own."};
+    case RowSaturation:
+        return {"Saturation", Percent(s.saturation),
+                "How strong the colours are, from 0% (black and white) to 200%. 100% is the game's own."};
+    case RowPictureReset:
+        return {"Reset the picture", "", "Sets brightness, contrast, saturation and sharpening back to normal.", false};
+    case RowVolume: return {"Volume", Percent(s.volume), "The game's music, voices and sounds together."};
+    case RowMute:
+        return {"Mute in the background", s.mute_unfocused ? "On" : "Off",
+                "Silences the game while another window is in front."};
+    case RowSpeakers: {
+        static const char* const names[] = {"Automatic", "Stereo", "5.1", "7.1"};
+        std::string help = "The speakers the game's sound is mixed for. Automatic follows your sound device. "
+                           "Applies the next time the game starts.";
+        if (startup_audio_channels >= 0 && s.audio_channels != startup_audio_channels) help += " Restart the game to hear this change.";
+        return {"Speakers", names[std::clamp(s.audio_channels.load(), 0, 3)], help};
+    }
+    case RowIcons: {
+        const int now = s.button_icons;
+        std::string value{DeceptionSettings::ButtonIconNames[std::clamp(now, 0, DeceptionSettings::ButtonIconsCount - 1)]};
+        if (now == DeceptionSettings::IconsAuto) {
+            value += " (" + std::string(DeceptionSettings::ButtonIconNames[DeceptionIcons::Current() + 1]) + ")";
+        }
+        return {"Button symbols", value,
+                "The buttons the game shows. Automatic follows the controller you are using. The buttons "
+                "themselves keep their places."};
+    }
+    case RowDeadzone:
+        return {"Stick deadzone", s.stick_deadzone ? Percent(s.stick_deadzone) : "Off",
+                "Ignores small stick movements. Raise it if the camera or your character drifts by itself."};
+    case RowVibration:
+        return {"Vibration", s.vibration ? Percent(s.vibration) : "Off", "How strongly the controller vibrates."};
+    case RowBackups:
+        return {"Save backups", s.save_backups ? "On" : "Off",
+                "Keeps a copy of your saves each time the game starts with new ones: the last 10, in the "
+                "backups folder beside your saves."};
+    case RowScreenshot:
+        return {"Take a screenshot", "F12",
+                "Saves the game's picture to the screenshots folder beside your saves. F12 does it at any time.", false};
     case RowUpscale:
         return {"Upscaling", s.upscaling == DeceptionSettings::UpscaleFsr1 ? "AMD FSR 1" : "Bilinear",
                 "How the game's 1080p picture is enlarged to a bigger window or screen. AMD FSR 1 keeps edges "
@@ -622,6 +721,14 @@ void ButtonIcon(ImDrawList* dl, ImVec2 c, float r, Button button, float px) {
     const float line = std::max(1.0f, 2.0f * px), m = r * 0.45f;
     dl->AddCircleFilled(c, r, PageInk::IconFill, 24);
     dl->AddCircle(c, r, PageInk::Text, 24, line);
+    if (const DeceptionIcons::Family family = DeceptionIcons::Current();
+        family != DeceptionIcons::PlayStation && (button == Button::Cross || button == Button::Circle)) {
+        const char* name = DeceptionIcons::Name(family, button == Button::Cross ? DeceptionIcons::Cross : DeceptionIcons::Circle);
+        const float size = r * 1.45f;
+        const ImVec2 extent = ImGui::GetFont()->CalcTextSizeA(size, FLT_MAX, 0.0f, name);
+        dl->AddText(ImGui::GetFont(), size, ImVec2(c.x - extent.x * 0.5f, c.y - extent.y * 0.5f), PageInk::Text, name);
+        return;
+    }
     switch (button) {
     case Button::Cross:
         dl->AddLine(ImVec2(c.x - m, c.y - m), ImVec2(c.x + m, c.y + m), PageInk::Text, line * 1.3f);
@@ -641,6 +748,16 @@ void ButtonIcon(ImDrawList* dl, ImVec2 c, float r, Button button, float px) {
                               ImVec2(c.x + m * 0.2f, c.y + m * 0.7f), PageInk::Text);
         break;
     }
+}
+
+// A shoulder button's name on a small plate.
+void ShoulderIcon(ImDrawList* dl, ImVec2 c, DeceptionIcons::Button button, float px) {
+    const char* name = DeceptionIcons::Name(DeceptionIcons::Current(), button);
+    const float w = 25.0f * px, h = 16.0f * px, size = 21.0f * px;
+    dl->AddRectFilled(ImVec2(c.x - w, c.y - h), ImVec2(c.x + w, c.y + h), PageInk::IconFill, 6.0f * px);
+    dl->AddRect(ImVec2(c.x - w, c.y - h), ImVec2(c.x + w, c.y + h), PageInk::Text, 6.0f * px, 0, std::max(1.0f, 2.0f * px));
+    const ImVec2 extent = ImGui::GetFont()->CalcTextSizeA(size, FLT_MAX, 0.0f, name);
+    dl->AddText(ImGui::GetFont(), size, ImVec2(c.x - extent.x * 0.5f, c.y - extent.y * 0.5f), PageInk::Text, name);
 }
 
 struct Hint {
@@ -699,22 +816,47 @@ void DisplaySettingsBox() {
     const ImVec2 o = viewport->Pos, size = viewport->Size;
     dl->AddRectFilled(o, ImVec2(o.x + size.x, o.y + size.y), PageInk::Shade);
 
-    const float gap = 10.0f * px, pad = 56.0f * px, title_size = 50.0f * px;
-    const float head = title_size + 46.0f * px;
+    const std::vector<int>& rows = TabRows();
+    size_t most = 0; // the panel keeps its size from tab to tab
+    for (const DisplayTab& tab : DisplayTabs) most = std::max(most, tab.rows.size());
+    const float gap = 10.0f * px, pad = 50.0f * px, title_size = 46.0f * px, tab_size = 28.0f * px, tab_h = 52.0f * px;
+    const float head = title_size + 34.0f * px + tab_h + 18.0f * px;
     // Rows of 58 px, smaller when they would not all fit above the help and buttons.
-    const float room = size.y - 190.0f * px - 80.0f * px - pad * 2.0f - head - float(RowCount - 1) * gap;
-    const float row_h = std::clamp(room / float(RowCount), 40.0f * px, 58.0f * px);
-    const float panel_w = std::min(size.x - 80.0f * px, 1120.0f * px);
-    const float panel_h = pad * 2.0f + head + float(RowCount) * row_h + float(RowCount - 1) * gap;
+    const float room = size.y - 190.0f * px - 60.0f * px - pad * 2.0f - head - float(most - 1) * gap;
+    const float row_h = std::clamp(room / float(most), 40.0f * px, 58.0f * px);
+    const float panel_w = std::min(size.x - 80.0f * px, 1160.0f * px);
+    const float panel_h = pad * 2.0f + head + float(most) * row_h + float(most - 1) * gap;
     const float x0 = o.x + (size.x - panel_w) * 0.5f, x1 = x0 + panel_w;
-    const float top = o.y + std::max(40.0f * px, (size.y - 190.0f * px - panel_h) * 0.5f);
+    const float top = o.y + std::max(30.0f * px, (size.y - 190.0f * px - panel_h) * 0.5f);
     GoldPanel(dl, ImVec2(x0, top), ImVec2(x1, top + panel_h), px);
 
-    const char* title = "DISPLAY SETTINGS";
+    const char* title = "SETTINGS";
     const float title_w = TextWidth(title_font, title_size, title);
     PageText(dl, title_font, title_size, ImVec2(o.x + (size.x - title_w) * 0.5f, top + pad - 14.0f * px), title,
              PageInk::Title);
-    Rule(dl, x0 + panel_w * 0.22f, x1 - panel_w * 0.22f, top + pad + title_size + 6.0f * px, px);
+    Rule(dl, x0 + panel_w * 0.22f, x1 - panel_w * 0.22f, top + pad + title_size + 2.0f * px, px);
+
+    // The tabs, between the buttons that go through them.
+    const float tabs_x0 = x0 + pad + 70.0f * px, tabs_x1 = x1 - pad - 70.0f * px;
+    const float tab_w = (tabs_x1 - tabs_x0) / float(DisplayTabs.size()), tab_y = top + pad + title_size + 20.0f * px;
+    display_hit.tab_y0 = tab_y - o.y;
+    display_hit.tab_y1 = tab_y + tab_h - o.y;
+    for (size_t t = 0; t < DisplayTabs.size(); ++t) {
+        const float tx = tabs_x0 + tab_w * float(t), mid = tx + tab_w * 0.5f;
+        display_hit.tab_x0[t] = tx - o.x;
+        display_hit.tab_x1[t] = tx + tab_w - o.x;
+        const bool on = int(t) == display_tab;
+        const std::string name = Upper(DisplayTabs[t].name);
+        const float w = TextWidth(text_font, tab_size, name.c_str());
+        PageText(dl, text_font, tab_size, ImVec2(mid - w * 0.5f, tab_y + tab_h * 0.5f - tab_size * 0.55f), name.c_str(),
+                 on ? PageInk::Text : PageInk::TextDim);
+        if (on) {
+            dl->AddRectFilled(ImVec2(mid - w * 0.5f - 12.0f * px, tab_y + tab_h - 6.0f * px),
+                              ImVec2(mid + w * 0.5f + 12.0f * px, tab_y + tab_h - 3.0f * px), PageInk::GoldHi);
+        }
+    }
+    ShoulderIcon(dl, ImVec2(tabs_x0 - 34.0f * px, tab_y + tab_h * 0.5f), DeceptionIcons::L1, px);
+    ShoulderIcon(dl, ImVec2(tabs_x1 + 34.0f * px, tab_y + tab_h * 0.5f), DeceptionIcons::R1, px);
 
     const float label = std::min(30.0f * px, row_h * 0.55f), value = label, inset = 64.0f * px;
     const float bx0 = x0 + pad + 30.0f * px, bx1 = x1 - pad - 30.0f * px;
@@ -726,9 +868,9 @@ void DisplaySettingsBox() {
     display_hit.panel_x1 = x1 - o.x;
     display_hit.panel_y0 = top - o.y;
     display_hit.panel_y1 = top + panel_h - o.y;
-    display_hit.rows = std::min<int>(RowCount, 32);
-    for (int row = 0; row < RowCount; ++row) {
-        const DisplayRowText text = DisplayRowAt(row);
+    display_hit.rows = std::min<int>(int(rows.size()), 32);
+    for (int row = 0; row < int(rows.size()); ++row) {
+        const DisplayRowText text = DisplayRowAt(rows[size_t(row)]);
         const bool focus = row == display_row;
         const ImVec2 a(bx0, y), b(bx1, y + row_h);
         const float mid = y + row_h * 0.5f;
@@ -754,7 +896,7 @@ void DisplaySettingsBox() {
 
     const Hint hints[3] = {{Button::UpDown, "Choose"}, {Button::LeftRight, "Change"}, {Button::Circle, "Back"}};
     PageFooter(dl, o, size, px, help, hints, 3,
-               "Keyboard: arrow keys, Enter, Esc. Mouse: click or scroll a row, right-click to go back");
+               "Keyboard: arrow keys, Q and E, Enter, Esc. Mouse: click or scroll, right-click to go back");
     ImGui::End();
     ImGui::PopStyleVar();
 }
@@ -823,6 +965,7 @@ bool PlayCustomTrophySound() {
     }
     if (!stream) return false;
     SDL_ClearAudioStream(stream);
+    SDL_SetAudioStreamGain(stream, deception_gpu_audio_gain()); // the player's volume
     SDL_PutAudioStreamData(stream, wav, int(wav_size));
     return true;
 }
@@ -862,6 +1005,7 @@ void PlayTrophyChime(int grade) {
             pcm[i * 2 + 1] += v;
         }
     }
+    SDL_SetAudioStreamGain(stream, deception_gpu_audio_gain()); // the player's volume
     SDL_PutAudioStreamData(stream, pcm.data(), int(pcm.size() * sizeof(float)));
 }
 
@@ -1215,20 +1359,25 @@ int DisplayRowUnder(ImVec2 at) {
 // The mouse points at a row; a left click changes it (on its left arrow, back a step), the wheel
 // steps it either way, a right click or a click outside the panel closes it.
 bool HandleDisplayEvent(const SDL_Event& event) {
-    int move = 0, change = 0;
+    int move = 0, change = 0, tab = 0;
     bool close = false;
     if (event.type == SDL_EVENT_MOUSE_MOTION) {
         const int row = DisplayRowUnder(MouseInViewport(event.motion.windowID, event.motion.x, event.motion.y));
-        if (row >= 0 && DisplayRowAt(row).enabled) display_row = row;
+        if (row >= 0 && DisplayRowAt(TabRows()[size_t(row)]).enabled) display_row = row;
         return true;
     } else if (event.type == SDL_EVENT_MOUSE_BUTTON_DOWN) {
         const ImVec2 at = MouseInViewport(event.button.windowID, event.button.x, event.button.y);
         const int row = DisplayRowUnder(at);
+        if (event.button.button == SDL_BUTTON_LEFT && at.y >= display_hit.tab_y0 && at.y < display_hit.tab_y1) {
+            for (int t = 0; t < int(DisplayTabs.size()); ++t) {
+                if (at.x >= display_hit.tab_x0[t] && at.x < display_hit.tab_x1[t]) tab = t - display_tab;
+            }
+        }
         const bool in_panel = at.x >= display_hit.panel_x0 && at.x <= display_hit.panel_x1 &&
                               at.y >= display_hit.panel_y0 && at.y <= display_hit.panel_y1;
         if (event.button.button == SDL_BUTTON_RIGHT || (event.button.button == SDL_BUTTON_LEFT && !in_panel)) {
             close = true;
-        } else if (event.button.button == SDL_BUTTON_LEFT && row >= 0 && DisplayRowAt(row).enabled) {
+        } else if (event.button.button == SDL_BUTTON_LEFT && row >= 0 && DisplayRowAt(TabRows()[size_t(row)]).enabled) {
             display_row = row;
             const float arrow = (display_hit.y1[row] - display_hit.y0[row]) * 1.2f;
             change = at.x < display_hit.value_x[row] && at.x >= display_hit.value_x[row] - arrow ? -1 : 1;
@@ -1237,7 +1386,7 @@ bool HandleDisplayEvent(const SDL_Event& event) {
         float mx = 0, my = 0;
         SDL_GetMouseState(&mx, &my);
         const int row = DisplayRowUnder(MouseInViewport(event.wheel.windowID, mx, my));
-        if (row >= 0 && DisplayRowAt(row).enabled && event.wheel.y != 0.0f) {
+        if (row >= 0 && DisplayRowAt(TabRows()[size_t(row)]).enabled && event.wheel.y != 0.0f) {
             display_row = row;
             change = event.wheel.y > 0.0f ? 1 : -1;
         }
@@ -1251,6 +1400,8 @@ bool HandleDisplayEvent(const SDL_Event& event) {
                          key == SDLK_SPACE
                      ? 1
                      : 0;
+        tab = key == SDLK_Q || key == SDLK_PAGEUP ? -1 : key == SDLK_E || key == SDLK_PAGEDOWN || key == SDLK_TAB ? 1 : 0;
+        if (event.key.repeat) tab = 0;
         close = !event.key.repeat && (key == SDLK_ESCAPE || key == SDLK_BACKSPACE || key == SDLK_F10);
     } else if (event.type == SDL_EVENT_GAMEPAD_BUTTON_DOWN) {
         const u8 button = event.gbutton.button;
@@ -1260,18 +1411,27 @@ bool HandleDisplayEvent(const SDL_Event& event) {
         change = button == SDL_GAMEPAD_BUTTON_DPAD_LEFT ? -1
                  : button == SDL_GAMEPAD_BUTTON_DPAD_RIGHT || button == confirm_btn ? 1
                                                                                       : 0;
+        tab = button == SDL_GAMEPAD_BUTTON_LEFT_SHOULDER ? -1 : button == SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER ? 1 : 0;
         close = button == cancel_btn || button == SDL_GAMEPAD_BUTTON_START || button == SDL_GAMEPAD_BUTTON_BACK;
     } else {
         return event.type == SDL_EVENT_KEY_UP || event.type == SDL_EVENT_GAMEPAD_BUTTON_UP;
     }
+    if (tab) {
+        const int count = int(DisplayTabs.size());
+        display_tab = (display_tab + tab + count) % count;
+        display_row = 0;
+        display_hit.rows = 0; // until the new rows are drawn
+        change = move = 0;
+    }
     if (move) { // greyed-out rows are passed over
-        for (int i = 0; i < RowCount; ++i) {
-            display_row = (display_row + move + RowCount) % RowCount;
-            if (DisplayRowAt(display_row).enabled) break;
+        const int count = int(TabRows().size());
+        for (int i = 0; i < count; ++i) {
+            display_row = (display_row + move + count) % count;
+            if (DisplayRowAt(TabRows()[size_t(display_row)]).enabled) break;
         }
     }
     if (change) {
-        ChangeDisplayRow(display_row, change);
+        ChangeDisplayRow(TabRows()[size_t(display_row)], change);
     }
     if (close) {
         CloseDisplaySettings();
@@ -1439,6 +1599,7 @@ void ConfigureContext() {
     font_config.FontDataOwnedByAtlas = false;
     io.Fonts->AddFontFromMemoryTTF(const_cast<unsigned char*>(deception_font_ttf),
                                    int(deception_font_ttf_end - deception_font_ttf), 18.0f, &font_config);
+    startup_audio_channels = DeceptionSettings::Get().audio_channels;
     title_font = io.Fonts->AddFontFromMemoryTTF(const_cast<unsigned char*>(deception_title_font_ttf),
                                                 int(deception_title_font_ttf_end - deception_title_font_ttf), 18.0f,
                                                 &font_config);
@@ -1698,6 +1859,11 @@ bool HandleEvent(const SDL_Event& event) {
         s.sharpening = !s.sharpening;
         ShowNotice(s.sharpening ? "Sharpening: On" : "Sharpening: Off", 1500);
         DeceptionSettings::SaveDisplay();
+        return true;
+    }
+    // F12 saves the game's picture, without the overlay, to the save folder's screenshots.
+    if (event.type == SDL_EVENT_KEY_DOWN && event.key.key == SDLK_F12 && !event.key.repeat) {
+        VideoCore::RequestScreenshot(VideoCore::ScreenshotRequest::GameOnly);
         return true;
     }
     // F8 goes through anti-aliasing Off, FXAA and SMAA over the game itself, to compare (saved at

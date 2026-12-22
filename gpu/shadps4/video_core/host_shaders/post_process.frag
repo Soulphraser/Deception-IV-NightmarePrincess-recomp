@@ -13,6 +13,9 @@ layout (push_constant) uniform settings {
     bool hdr;
     bool srgb_input;
     bool easu; ///< deception: AMD FSR 1 EASU when the picture is enlarged (key upscaling)
+    float brightness; ///< deception: 1 the game's (keys brightness, contrast, saturation)
+    float contrast;
+    float saturation;
 } pp;
 
 const float cutoff = 0.0031308, a = 1.055, b = 0.055, d = 12.92;
@@ -22,6 +25,17 @@ vec3 gamma(vec3 rgb) {
         d * rgb / pp.gamma,
         lessThan(rgb, vec3(cutoff))
     );
+}
+
+// deception: the player's picture settings on the encoded (sRGB) picture. Brightness bends the
+// curve, so black stays black and white stays white; contrast turns around middle grey; saturation
+// mixes with the pixel's own grey. All at 1 leave the picture as it is. Not used with HDR.
+vec3 adjust(vec3 c) {
+    if (pp.brightness == 1.0 && pp.contrast == 1.0 && pp.saturation == 1.0) return c;
+    c = pow(clamp(c, 0.0, 1.0), vec3(1.0 / pp.brightness));
+    c = (c - 0.5) * pp.contrast + 0.5;
+    c = mix(vec3(dot(c, vec3(0.2126, 0.7152, 0.0722))), c, pp.saturation);
+    return clamp(c, 0.0, 1.0);
 }
 
 // Exact inverse of gamma() at unit gamma, for buffers that are sRGB encoded but must be sampled
@@ -145,7 +159,7 @@ void main() {
     vec2 footprint = fwidth(uv) * vec2(textureSize(texSampler, 0));
     if (pp.easu && footprint.x < 0.999 && footprint.y < 0.999) {
         vec3 up = easu(uv);
-        color = pp.hdr ? vec4(up, 1.0) : vec4(gamma(up), 1.0);
+        color = pp.hdr ? vec4(up, 1.0) : vec4(adjust(gamma(up)), 1.0);
         return;
     }
     ivec2 taps = ivec2(clamp(ceil(footprint - 0.01), vec2(1.0), vec2(4.0)));
@@ -160,6 +174,6 @@ void main() {
     if (pp.hdr) {
         color = color_linear;
     } else {
-        color = vec4(gamma(color_linear.rgb), color_linear.a);
+        color = vec4(adjust(gamma(color_linear.rgb)), color_linear.a);
     }
 }

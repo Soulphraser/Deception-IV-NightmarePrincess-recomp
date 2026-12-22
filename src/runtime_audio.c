@@ -42,6 +42,7 @@ typedef struct {
     int32_t volume[8];
     int32_t mix_level; /* pad speaker ports: sceAudioOutSetMixLevelPadSpk, VOLUME_0DB by default */
     SDL_AudioStream *stream;
+    float gain; /* the stream's, as last set (1: SDL's own start) */
     uint64_t next_deadline_ns; /* next return of sceAudioOutOutput */
     int64_t adjust_ns; int window_min, window_count; /* queue level control */
     uint64_t last_output_us;
@@ -288,6 +289,7 @@ static ABI int32_t audio_open(int32_t user, int32_t type, int32_t index, uint32_
     p->sample_bytes=p->is_float ? 4 : 2; p->frames=(int)length; p->std_layout=format>=6;
     for (int c=0;c<8;++c) p->volume[c]=VOLUME_0DB;
     p->mix_level=VOLUME_0DB;
+    p->gain=1.0f;
     int device_channels=sdl_audio() ? default_device_channels() : 0;
     p->out_channels=p->channels==8 ? output_channels(deception_gpu_audio_channels(),device_channels) : p->channels;
     if (sdl_audio()) {
@@ -389,6 +391,10 @@ static int32_t output_port(int32_t handle, const void *data, int pace, uint64_t 
                 p->window_count=0;
             }
             p->next_deadline_ns+=(uint64_t)p->adjust_ns;
+            /* The player's volume (settings.ini volume, mute_unfocused), at the device's end of the
+             * queue: a change is heard at once. */
+            const float gain=deception_gpu_audio_gain();
+            if (gain!=p->gain && SDL_SetAudioStreamGain(p->stream,gain)) p->gain=gain;
             SDL_PutAudioStreamData(p->stream,converted,(int)bytes);
         }
         ++buffers_out;

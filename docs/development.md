@@ -92,8 +92,12 @@ The game renders at 1920x1080 and has no PS4 Pro mode: it reads only the refresh
 (the targets through 0x39ad10, most with sizes computed per pass). The runner reports a base PS4
 (`sceKernelIsNeoMode` 0) and a 1920x1080 video out; `post_process.frag` scales the picture to the
 window, and with `sharpening=1` (the default) FSR 1 RCAS (`rcas.frag`, `host_passes/rcas_pass.cpp`)
-sharpens it at the window's size. A native 4K mode would need every render target and the UI's
-1920-pixel layout scaled; that has not been done.
+sharpens it at the window's size. A higher internal resolution has not been done, but a battle frame
+(`DECEPTION_CAPTURE_TRIGGER`) says it can be, in the renderer rather than the game's code: a 4096x4096
+shadow pass, one 1920x1080 RGBA16F forward pass with the whole scene, a copy of it, bloom and
+luminance at 1/4 to 1/8 size, a composite to 1920x1080 RGBA8, then the UI on top; no compute passes.
+Images the game asks for at 1920x1080 as targets would be made larger on the host, with viewports,
+scissors, copies and the shaders' FragCoord and texel fetches scaled to match.
 
 The picture is 16:9 only: the window's size list holds only 16:9 sizes, and the fullscreen modes
 fit 16:9 into the screen (`DeceptionSettings::PickFullscreen`) with black bars on other shapes. An
@@ -132,9 +136,18 @@ tap is single on purpose: a second one could choose a menu entry.
 
 F4, or Select and Start pressed together, asks "Exit Deception?" anywhere. The prompt is drawn by
 the overlay and takes the input while open; Yes pushes the same quit event as closing the window.
-Holding Select (SDL's Back button) or Start for two seconds opens the Display Settings panel (F10
-too): each button's own press is held back while it is down, and a release before two seconds (and
+Holding Select (SDL's Back button) or Start for 1.5 seconds opens the settings page (Esc and F10
+too): each button's own press is held back while it is down, and a release before that (and
 without the other button) sends it to the game as a short tap.
+
+The title menu's UPLOAD DATA and DOWNLOAD DATA (PSN cross-save) are SETTINGS and EXIT GAME. The menu
+is the state machine at image offset 0xb4380 (state in +0x10, its cursor object in +0x20); states 12
+and 13 are those two entries. `title_entries` in `src/runtime_game.c` patches both to call the runner
+and rejoin the game's path for a "no" answer, after checking the code is what it expects.
+`gpu/shim/deception_icons.cpp` redraws their labels, and the button symbols in the style of the
+controller in use: it recognises the textures by hash as they are uploaded and draws over a copy, so
+nothing of the game's is shipped or changed on disk. The sheet behind every line of text is one
+512x256 texture; the battle HUD, trap menus and tutorial have small ones of their own.
 
 ## Update, save data, DLC and trophies
 

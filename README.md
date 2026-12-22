@@ -19,8 +19,9 @@ This requires you to provide a decrypted dump of your own copy of the game. Only
 - **Any window size:** windowed, borderless or fullscreen, at 720p, 900p, 1080p, 1440p, 4K and more. The game renders at its native 1080p and is scaled to the window, with AMD FSR 1 RCAS sharpening.
 - **Update and DLC support** from your own dumps.
 - **Built in skip intro:** (optionally) fast forwards to the title menu (NEW GAME / CONTINUE) in about 6 s: the logos, the autosave notice and "Press ANY button" are sped up / skipped.
-- **Display settings in the game:** press **Esc**, or hold **Select** (View, Back, Share) for 1.5
-  seconds, for window mode, resolution, VSync and more. Works with the mouse too.
+- **Settings in the game:** SETTINGS on the title menu, **Esc**, or hold **Select** (View, Back, Share) for 1.5
+  seconds: display, picture, audio, controls and extras, in tabs. Works with the mouse too.
+- **Your controller's buttons on screen:** Xbox, Steam Deck, Nintendo Switch or PlayStation symbols, following the controller in use.
 - **Keyboard and any gamepad.** DualShock 4 and DualSense work as they are, Xbox-style pads by
   button position.
 - **Easy setup:** point the installer at your dump, and it can add a desktop shortcut (on Linux, an application menu entry).
@@ -34,7 +35,7 @@ shadPS4 is a general PS4 emulator, and this project builds on its video core. It
 - **Intro skip.** A start lands on the title menu in about 6 s, past the logos, the autosave notice and "Press ANY button".
 - **One-step setup.** Point the setup at your dump (and optionally its update and DLC): it prepares the game, adds a shortcut or menu entry, and that's it. No emulator settings or game list to manage.
 - **Portable.** Saves, settings, logs and shader caches stay in the game's folders; nothing goes to `%APPDATA%`.
-- **In-game display settings** (Esc, or hold Select or Start; keyboard, controller or mouse): window mode, window size, monitor, VSync and sharpening, changed while you play, on a page styled like the game's own menus.
+- **In-game settings** (Esc, or hold Select or Start; keyboard, controller or mouse): window, picture, volume, controls and more, changed while you play, on a page styled like the game's own menus.
 - **Only options that work for this game.** No frame rate unlock that would speed the game up, no 4K or HDR switches it cannot use.
 - **Help when it breaks.** A crash keeps its log and says where it is; a freeze writes what every thread was doing.
 
@@ -102,7 +103,7 @@ The main menu's **Software Manual** opens the game's online manual (KOEI TECMO's
 
 ## Trophies
 
-The game's 35 trophies unlock as on a PS4: a card in the upper right corner shows each one with its grade (with a soft chime; `trophy_sound=0` turns it off, and a `trophy_sound.wav` of your own in the save folder plays instead), and the unlocks are kept in your save folder (`trophies.dat`). **F2** (or **Trophies** at the bottom of the Display Settings page, for a gamepad) opens the Trophies page: every trophy, what it takes to get it, which you have and your progress by grade. A `trophy_names.txt` in the save folder (`ID=Name | Description` lines) replaces the built-in texts.
+The game's 35 trophies unlock as on a PS4: a card in the upper right corner shows each one with its grade (with a soft chime; `trophy_sound=0` turns it off, and a `trophy_sound.wav` of your own in the save folder plays instead), and the unlocks are kept in your save folder (`trophies.dat`). **F2** (or **Trophies** on the settings page's Extras tab, for a gamepad) opens the Trophies page: every trophy, what it takes to get it, which you have and your progress by grade. A `trophy_names.txt` in the save folder (`ID=Name | Description` lines) replaces the built-in texts.
 
 Started from [RecompLauncher](https://recomplauncher.com), the trophies are also its **Recomp Achievements**: each unlock goes to the launcher as it happens (the launcher then shows its own toast in place of the card), trophies you already had count as earlier unlocks, and unlocking every trophy but the platinum masters the game. Bronze is worth 5 points, silver 10 and gold 25. The achievement list itself is hosted by RecompLauncher. Outside the launcher nothing changes. To check it without the launcher, start the game with `RL_ACH_TEST=1`: every unlock goes to the console and `rl_achievements_test.log`.
 
@@ -112,7 +113,7 @@ All three console versions write the same save files, so your progress carries o
 
 ## Settings
 
-`settings.ini` in your save folder holds every setting, each with a comment. The **Display Settings** panel (**Esc**, or hold **Select** for 1.5 seconds) changes most of them while the game runs and saves them when it closes:
+`settings.ini` in your save folder holds every setting, each with a comment. The **Settings** page (SETTINGS on the title menu, **Esc**, or hold **Select** for 1.5 seconds) changes most of them while the game runs and saves them when it closes. Its tabs are Display, Picture, Audio, Controls and Extras (**LB**/**RB**, **Q**/**E** or a click):
 
 - window mode, windowed resolution (16:9 sizes, like the game; applied a second after you stop changing
   it) and monitor. The fullscreen modes pick their size from the screen, with black bars when the
@@ -122,7 +123,11 @@ All three console versions write the same save files, so your progress carries o
 - upscaling: bilinear (default) or AMD FSR 1 EASU, for screens above 1080p, applied at once;
 - anti-aliasing: off (default), FXAA or SMAA, applied at once; **F8** goes through them over the game, to compare;
 - anisotropic filtering: the game's own (default), 2x, 4x, 8x or 16x, applied at the next start;
-- FPS counter in the top-left corner; **F3** also switches it.
+- FPS counter in the top-left corner; **F3** also switches it;
+- picture: brightness, contrast, saturation and how strong the sharpening is;
+- audio: volume, silence while another window is in front, speakers and the trophy sound;
+- controls: button symbols (Automatic follows the controller; or PlayStation, Xbox, Steam Deck, Nintendo Switch), stick deadzone and vibration strength. The symbols only change what is drawn: every button keeps its place;
+- extras: Trophies, a screenshot (**F12**; PNG files in the `screenshots` folder beside your saves) and save backups. With backups on (the default), a start that finds new saves copies them to `backups` beside your saves first; the last 10 are kept.
 
 ### Frame rate
 
@@ -151,10 +156,11 @@ clicks the touchpad. The keyboard works alongside a gamepad:
 
 | Shortcut                                     | What it does                                  |
 | -------------------------------------------- | --------------------------------------------- |
-| **Esc** (or F10), or hold **Select** or **Start** 1.5 s | Display Settings (mouse: click or scroll a row, right-click to close) |
+| **Esc** (or F10), or hold **Select** or **Start** 1.5 s | Settings (mouse: click or scroll a row, right-click to close) |
 | **F9**                                       | sharpening on or off                          |
 | **F8**                                       | anti-aliasing: Off, FXAA, SMAA                |
-| UPLOAD DATA / DOWNLOAD DATA (title menu)     | Display Settings page (they need PSN)         |
+| SETTINGS / EXIT GAME (title menu)            | in place of UPLOAD DATA / DOWNLOAD DATA, which need PSN |
+| **F12**                                      | screenshot                                    |
 | **F3**                                       | FPS counter on or off                         |
 | **F2**                                       | Trophies page                                 |
 | **F4**, or **Select**+**Start**              | asks "Exit Deception?" (No is selected first) |

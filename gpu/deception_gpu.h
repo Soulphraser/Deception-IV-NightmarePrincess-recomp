@@ -42,6 +42,8 @@ void deception_display_settings_open(void);
 int deception_display_settings_is_open(void);
 /* Asks "Exit Deception?" (No focused); Yes closes the game as closing its window does. Any thread. */
 void deception_exit_prompt_open(void);
+/* The title menu's UPLOAD DATA and DOWNLOAD DATA read SETTINGS and EXIT GAME from now on. */
+void deception_gpu_title_labels(void);
 /* Ends the game as closing its window does (any thread). */
 void deception_gpu_request_quit(void);
 /* 1 when settings.ini hdr (DECEPTION_HDR) is on: the video out offers BT.2020 PQ when the display
@@ -59,6 +61,14 @@ void deception_gpu_common_dialog_initialized(void);
 /* Speaker layout for the game's 7.1 audio (settings.ini audio_channels): 0 automatic (the
  * device's), 1 stereo, 2 5.1, 3 7.1. Read when an audio port is opened. */
 int deception_gpu_audio_channels(void);
+/* The game's volume now, 0 to 1 (settings.ini volume; 0 while mute_unfocused silences it). */
+float deception_gpu_audio_gain(void);
+/* settings.ini stick_deadzone and vibration, in percent. */
+int deception_gpu_stick_deadzone(void);
+int deception_gpu_vibration(void);
+/* The controller in use, for button_icons=auto (any thread): 0 PlayStation (or none), 1 Xbox and
+ * other pads, 2 Steam Deck, 3 Nintendo Switch. */
+void deception_gpu_controller(int family);
 /* Number of symbols registered by the vendored libraries (diagnostics). */
 unsigned deception_gpu_symbol_count(void);
 /* Yields of threads waiting for guest memory copies (CPU report). */

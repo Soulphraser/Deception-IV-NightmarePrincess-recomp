@@ -5,6 +5,7 @@
 #include <xxhash.h>
 #include "video_core/amdgpu/liverpool.h"
 
+#include "deception_icons.h"
 #include "deception_toggles.h"
 #include "deception_settings.h"
 #include "common/assert.h"
@@ -1414,7 +1415,8 @@ void TextureCache::RefreshImage(Image& image) {
         // The image fits in one page. deception: the whole image is hashed, not its first 8x8
         // pixels: a CPU write past the eighth row of a small texture would otherwise go unseen.
         const auto addr = std::bit_cast<u8*>(image.info.guest_address);
-        const u64 hash = XXH3_64bits(addr, image.info.guest_size);
+        // deception: and the button symbols drawn in it (deception_icons.h).
+        const u64 hash = XXH3_64bits(addr, image.info.guest_size) ^ DeceptionIcons::Salt();
         if (image.hash == hash) {
             image.flags &= ~ImageFlagBits::MaybeCpuDirty;
             return;
@@ -1469,8 +1471,19 @@ void TextureCache::RefreshImage(Image& image) {
     }
     scheduler.EndRendering();
 
+    // deception: the game's button symbols in the controller's style, and the title menu's SETTINGS.
+    const std::vector<u8>* icons = nullptr;
+    if (num_mips == 1 && num_layers == 1 && image.info.guest_size <= 128_KB && !is_gpu_modified &&
+        (image.info.pixel_format == vk::Format::eBc3UnormBlock ||
+         image.info.pixel_format == vk::Format::eBc3SrgbBlock) &&
+        !buffer_cache.IsRegionGpuModified(image.info.guest_address, image.info.guest_size)) {
+        icons = DeceptionIcons::Replace(std::bit_cast<const u8*>(image.info.guest_address),
+                                        image.info.guest_size, image.info.size.width,
+                                        image.info.size.height, image.info.guest_address);
+    }
     const auto [in_buffer, in_offset] =
-        buffer_cache.ObtainBufferForImage(image.info.guest_address, image.info.guest_size);
+        icons ? buffer_cache.StageForImage(icons->data(), image.info.guest_size)
+              : buffer_cache.ObtainBufferForImage(image.info.guest_address, image.info.guest_size);
     const auto [buffer, offset] = tile_manager.DetileImage(in_buffer, in_offset, image.info);
     for (auto& copy : image_copies) {
         copy.bufferOffset += offset;

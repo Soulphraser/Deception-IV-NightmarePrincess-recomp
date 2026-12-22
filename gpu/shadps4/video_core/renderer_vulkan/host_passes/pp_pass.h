@@ -19,6 +19,7 @@ public:
         u32 hdr = 0;
         u32 srgb_input = 0;
         u32 easu = 0; ///< deception: FSR 1 EASU when enlarging (key upscaling)
+        float brightness = 1.0f, contrast = 1.0f, saturation = 1.0f; ///< deception: picture settings
     };
 
     void Create(vk::Device device, vk::Format surface_format);

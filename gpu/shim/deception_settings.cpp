@@ -61,6 +61,29 @@ void Set(Values& v, const std::string& key, const std::string& value) {
         v.skip_intro = Truthy(value);
     } else if (key == "sharpening") {
         v.sharpening = Truthy(value);
+    } else if (key == "sharpness") {
+        v.sharpness = std::clamp(i, 10, 100);
+    } else if (key == "brightness") {
+        v.brightness = std::clamp(i, 50, 150);
+    } else if (key == "contrast") {
+        v.contrast = std::clamp(i, 50, 150);
+    } else if (key == "saturation") {
+        v.saturation = std::clamp(i, 0, 200);
+    } else if (key == "volume") {
+        v.volume = std::clamp(i, 0, 100);
+    } else if (key == "mute_unfocused") {
+        v.mute_unfocused = Truthy(value);
+    } else if (key == "stick_deadzone") {
+        v.stick_deadzone = std::clamp(i, 0, 40);
+    } else if (key == "vibration") {
+        v.vibration = std::clamp(i, 0, 100);
+    } else if (key == "button_icons") {
+        v.button_icons = IconsAuto;
+        for (int b = 0; b < ButtonIconsCount; ++b) {
+            if (value == ButtonIconKeys[b]) v.button_icons = b;
+        }
+    } else if (key == "save_backups") {
+        v.save_backups = Truthy(value);
     } else if (key == "upscaling") {
         v.upscaling = UpscaleBilinear;
         for (int u = 0; u < UpscalingCount; ++u) {
@@ -108,6 +131,17 @@ std::vector<std::pair<std::string, std::string>> DisplayKeys() {
         {"vsync", v.vsync ? "1" : "0"},
         {"tearing", v.tearing ? "1" : "0"},
         {"sharpening", v.sharpening ? "1" : "0"},
+        {"sharpness", std::to_string(v.sharpness.load())},
+        {"brightness", std::to_string(v.brightness.load())},
+        {"contrast", std::to_string(v.contrast.load())},
+        {"saturation", std::to_string(v.saturation.load())},
+        {"audio_channels", std::string(AudioChannelKeys[std::clamp(v.audio_channels.load(), 0, AudioChannelsCount - 1)])},
+        {"volume", std::to_string(v.volume.load())},
+        {"mute_unfocused", v.mute_unfocused ? "1" : "0"},
+        {"stick_deadzone", std::to_string(v.stick_deadzone.load())},
+        {"vibration", std::to_string(v.vibration.load())},
+        {"button_icons", std::string(ButtonIconKeys[std::clamp(v.button_icons.load(), 0, ButtonIconsCount - 1)])},
+        {"save_backups", v.save_backups ? "1" : "0"},
         {"upscaling", std::string(UpscalingKeys[std::clamp(v.upscaling.load(), 0, UpscalingCount - 1)])},
         {"anti_aliasing", std::string(AntiAliasingKeys[std::clamp(v.anti_aliasing.load(), 0, AntiAliasingCount - 1)])},
         {"anisotropic_filtering", std::to_string(v.anisotropy.load())},
@@ -226,6 +260,16 @@ void Load() {
         {"DECEPTION_SKIP_INTRO", "skip_intro"},
         {"DECEPTION_HDR", "hdr"},
         {"DECEPTION_SHARPENING", "sharpening"},
+        {"DECEPTION_SHARPNESS", "sharpness"},
+        {"DECEPTION_BRIGHTNESS", "brightness"},
+        {"DECEPTION_CONTRAST", "contrast"},
+        {"DECEPTION_SATURATION", "saturation"},
+        {"DECEPTION_VOLUME", "volume"},
+        {"DECEPTION_MUTE_UNFOCUSED", "mute_unfocused"},
+        {"DECEPTION_STICK_DEADZONE", "stick_deadzone"},
+        {"DECEPTION_VIBRATION", "vibration"},
+        {"DECEPTION_BUTTON_ICONS", "button_icons"},
+        {"DECEPTION_SAVE_BACKUPS", "save_backups"},
         {"DECEPTION_UPSCALING", "upscaling"},
         {"DECEPTION_ANTI_ALIASING", "anti_aliasing"},
         {"DECEPTION_ANISOTROPIC_FILTERING", "anisotropic_filtering"},
