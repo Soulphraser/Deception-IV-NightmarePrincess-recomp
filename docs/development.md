@@ -109,7 +109,8 @@ scissor and window-space vertices are scaled to match; other passes keep the gam
 pixel position (FragCoord) is multiplied by `pixel_scale` in the push constants, so shaders see the
 game's pixels. None of the shaders the game has been seen to use fetch texels by coordinate or ask
 for an image's size; one that did would need the same. A read-back, a CPU upload or a copy with an
-image of another size puts an image back to 1920x1080 first. `DECEPTION_LOG_SCALING=1` prints each
+image of another size puts an image back to 1920x1080 first. The shadow map
+has its own factor (`shadow_quality`, 1 or 2 times 4096x4096; `Image::IsShadowMap`). `DECEPTION_LOG_SCALING=1` prints each
 change: after the first frames there should be none.
 
 The picture is 16:9 only: the window's size list holds only 16:9 sizes, and the fullscreen modes
@@ -128,6 +129,12 @@ capitals and slab serif; `gpu/third_party/fonts`). Closing the settings with a c
 runs `runtime_restart` (loader.c), which starts the same command line again. The version on the
 settings page is `DECEPTION_RELEASE`, set by the launcher from `release.txt`. Scripted runs open them with the pad-file tokens
 `display_settings` and `exit_prompt`.
+
+The update notice (`gpu/shim/deception_update.cpp`) reads the repository's release list from GitHub's API
+on a thread of its own as a release starts (`update_check`; a development build never asks), with WinHTTP
+or the system's libcurl. A full release hears of full releases only, a pre-release of both. The page it
+opens is made from the version found, not taken from the answer. `DECEPTION_UPDATE_URL` names another list
+for checks.
 
 ## Audio
 
@@ -205,7 +212,11 @@ It runs `prepare/run.py prepare` into `game/` beside it, rewrites the
 game's instructions for this CPU if needed, writes `settings.ini` from the template when there is
 none, sets its `skip_intro` line from the window's checkbox, and writes `paths.ini` with the game and
 save folders and, when chosen, `update=` and `dlc=`. Nothing is written outside the release folder
-and the save folder. The command line does the same as the window:
+and the save folder, apart from the shortcut and **Add to Steam** (`setup/steam.cpp`), which the player
+asks for: it closes a running Steam, appends an entry to the last account's binary `shortcuts.vdf` (the old
+one is kept as `shortcuts.vdf.before-deception`; a file that does not parse is left alone), puts pictures made
+from the dump's `pic1.png` and `icon0.png` into `config/grid`, and starts Steam again.
+`DECEPTION_STEAM_DIR` names another Steam folder for checks. The command line does the same as the window:
 `deception-setup.exe --help`.
 
 Started with no arguments, `deception.exe` reads `paths.ini` and builds the command line `run.py`

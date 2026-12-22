@@ -81,7 +81,8 @@ No game files are included.
 1. Run deception-setup.exe. Pick the game (PKG... or Folder...), its update and DLC if you
    have them, and where your saves go, then press Install.
    It prepares the game (a few seconds; longer from a PKG) and offers a desktop shortcut.
-2. Press Play Game, or later start deception.exe or the shortcut.
+2. Press Play Game, or later start deception.exe or the shortcut. Add to Steam puts the game
+   in your Steam library.
 
 deception-saves.exe converts your PS4, PS3 or PS Vita save (decrypted) to this port, or back.
 
@@ -110,7 +111,7 @@ No game files are included.
 
 1. Run deception-setup (from a file manager, or ./deception-setup in a terminal). Pick the
    game (PKG... or Folder...), its update and DLC if you have them, and where your saves go, then
-   press Install. It prepares the game (a few seconds; longer from a PKG) and offers an entry in your application menu (Steam's "Add a Non-Steam Game" lists it too).
+   press Install. It prepares the game (a few seconds; longer from a PKG) and offers an entry in your application menu. Add to Steam puts the game in your Steam library (on a Steam Deck, do this in Desktop Mode).
    From a terminal it also takes: ./deception-setup --game <PKG or folder>
    [--update <PKG or folder>] [--dlc <PKG or folder>] [--save <folder>]
 2. Start the game from the menu entry, or run ./deception.

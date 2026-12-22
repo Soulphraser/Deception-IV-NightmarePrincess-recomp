@@ -8,7 +8,8 @@ from pathlib import Path
 from paths import ROOT
 
 sys.path.insert(0, str(ROOT / 'tools'))
-from release_notes import section  # noqa: E402
+from release_notes import notes, section, test_builds  # noqa: E402
+from tidy_releases import new_body, plan  # noqa: E402
 
 CHANGELOG = """# Changelog
 
@@ -48,6 +49,60 @@ class SectionTests(unittest.TestCase):
         text = (ROOT / 'CHANGELOG.md').read_text(encoding='utf-8')
         for tag in tags.stdout.split():
             self.assertTrue(section(text, tag), f'CHANGELOG.md has no section for {tag}')
+
+
+BUILDS = """# Changelog
+
+## v0.6
+
+This is a test build (pre-release).
+
+- Six.
+
+## v0.5
+
+- Five.
+
+## v0.4.1
+
+This is a test build (pre-release).
+
+- Four, one.
+
+## v0.4
+
+- Four.
+"""
+
+
+def release(tag, pre=False, body='', draft=False):
+    return {'id': tag, 'tag_name': tag, 'prerelease': pre, 'draft': draft, 'body': body}
+
+
+class TestBuildTests(unittest.TestCase):
+    def test_full_release_carries_the_test_builds_before_it(self):
+        self.assertEqual(test_builds(BUILDS, 'v0.5'), ['v0.4.1'])
+        self.assertEqual(test_builds(BUILDS, 'v0.4'), [])
+        body = notes(BUILDS, 'v0.5')
+        self.assertIn('### v0.4.1\n\n- Four, one.', body)
+        self.assertNotIn('(pre-release)', body) # the publish job would take it for one
+
+    def test_pre_release_is_its_own_section(self):
+        self.assertEqual(notes(BUILDS, 'v0.6'), section(BUILDS, 'v0.6'))
+
+    def test_tidy_keeps_the_newest_pre_release_and_unknown_ones(self):
+        all_releases = [release('v0.6', True), release('v0.5'), release('v0.4.1', True), release('v0.4'),
+                        release('other', True)]
+        full, old = plan(all_releases, BUILDS)
+        self.assertEqual([r['tag_name'] for r in full], ['v0.5', 'v0.4'])
+        self.assertEqual([r['tag_name'] for r in old], ['v0.4.1'])
+
+    def test_tidy_deletes_nothing_without_the_full_release(self):
+        self.assertEqual(plan([release('v0.4.1', True), release('v0.5', draft=True)], BUILDS)[1], [])
+
+    def test_tidy_keeps_the_install_part(self):
+        body = new_body('- Old.\r\n\r\n## Install\r\n\r\nUnzip.\r\n', BUILDS, 'v0.4')
+        self.assertEqual(body, '- Four.\n\n## Install\n\nUnzip.\n')
 
 
 class CommandTests(unittest.TestCase):

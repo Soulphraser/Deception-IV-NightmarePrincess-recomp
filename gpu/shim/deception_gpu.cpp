@@ -5,6 +5,7 @@
 #include "deception_png.h"
 #include "deception_log.h"
 #include "deception_settings.h"
+#include "deception_update.h"
 #include "deception_graphics.h"
 #include "deception_copy.h"
 #ifdef _WIN32
@@ -257,6 +258,7 @@ extern "C" int deception_gpu_init(const DeceptionGpuConfig* config) {
     DeceptionSettings::Load();
     DeceptionLog::Start();
     if (config->user_dir && DeceptionSettings::Get().save_backups) DeceptionBackup::Run(config->user_dir);
+    DeceptionUpdate::Start();
     g_sdk_version = config->sdk_version;
 #ifdef _WIN32
     if (config->user_dir && !std::getenv("DECEPTION_GPU_USER_DIR")) _putenv_s("DECEPTION_GPU_USER_DIR", config->user_dir);

@@ -95,6 +95,15 @@
       "defaults": { "internal_resolution": "1080" }
     },
     {
+      "id": "shadow_quality", "label": "Shadows",
+      "help": "High draws the shadows at twice the detail in each direction, for cleaner outlines.",
+      "choices": [
+        { "label": "Normal (game's)", "set": { "shadow_quality": "1" } },
+        { "label": "High", "set": { "shadow_quality": "2" } }
+      ],
+      "defaults": { "shadow_quality": "1" }
+    },
+    {
       "id": "upscaling", "label": "Upscaling",
       "help": "How the picture is enlarged to a screen bigger than the internal resolution. AMD FSR 1 keeps edges sharper than bilinear.",
       "choices": [

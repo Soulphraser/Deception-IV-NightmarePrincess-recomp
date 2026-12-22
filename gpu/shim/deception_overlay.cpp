@@ -22,6 +22,7 @@
 #include "deception_graphics.h"
 #include "deception_log.h"
 #include "deception_settings.h"
+#include "deception_update.h"
 #include "imgui.h"
 #include "imgui_internal.h" // RegisterUserTexture (save pictures)
 #include "imgui_impl_vulkan.h"
@@ -158,7 +159,7 @@ enum DisplayRow : int {
     RowSharpen, RowBrightness, RowContrast, RowSaturation, RowPictureReset,
     RowVolume, RowMute, RowSpeakers, RowTrophySound,
     RowIcons, RowDeadzone, RowVibration,
-    RowBackups, RowScreenshot, RowTrophies, RowCount
+    RowBackups, RowScreenshot, RowTrophies, RowUpdate, RowUpdateCheck, RowCount
 };
 // The settings page's tabs (L1/R1, Q/E or the mouse) and the rows of each; display_row counts within
 // the tab shown. Both are guarded by imgui_mutex.
@@ -171,7 +172,7 @@ const std::array<DisplayTab, 5> DisplayTabs{{
     {"Picture", {RowBrightness, RowContrast, RowSaturation, RowSharpen, RowPictureReset}},
     {"Audio", {RowVolume, RowMute, RowSpeakers, RowTrophySound}},
     {"Controls", {RowIcons, RowDeadzone, RowVibration}},
-    {"Extras", {RowTrophies, RowScreenshot, RowBackups}},
+    {"Extras", {RowTrophies, RowScreenshot, RowBackups, RowUpdate, RowUpdateCheck}},
 }};
 int display_tab = 0;
 const std::vector<int>& TabRows() { return DisplayTabs[size_t(display_tab)].rows; }
@@ -487,6 +488,15 @@ void ChangeDisplayRow(int row, int delta) {
         s.shadow_quality = 1 + (s.shadow_quality - 1 + delta + DeceptionSettings::ShadowQualityCount) % DeceptionSettings::ShadowQualityCount;
         break;
     case RowTrophySound: s.trophy_sound = !s.trophy_sound; break;
+    case RowUpdateCheck: s.update_check = !s.update_check; break;
+    case RowUpdate: // Right, Enter or Cross: the newer release's page in the web browser, else checks now
+        if (delta <= 0) return;
+        if (DeceptionUpdate::Now() == DeceptionUpdate::Available) {
+            if (!SDL_OpenURL(DeceptionUpdate::Page().c_str())) std::printf("Overlay: could not open the browser: %s\n", SDL_GetError());
+        } else {
+            DeceptionUpdate::Check();
+        }
+        return;
     case RowTrophies: // Right, Enter or Cross opens the Trophies page over this one
         if (delta > 0) {
             trophy_focus = 0;
@@ -649,6 +659,22 @@ DisplayRowText DisplayRowAt(int row) {
     case RowTrophySound:
         return {"Trophy sound", s.trophy_sound ? "On" : "Off",
                 "A soft chime when a trophy unlocks, with its card in the upper right corner."};
+    case RowUpdate:
+        switch (DeceptionUpdate::Now()) {
+        case DeceptionUpdate::Available:
+            return {"Update", DeceptionUpdate::Newer() + " available",
+                    "Opens the download page in your web browser. Unpack the new version over this folder and run the "
+                    "setup again: your saves and settings stay.", false};
+        case DeceptionUpdate::Checking: return {"Update", "Checking...", "Asking GitHub for the newest version.", false};
+        case DeceptionUpdate::UpToDate: return {"Update", "Up to date", "You have the newest version. Choose it to check again.", false};
+        case DeceptionUpdate::Failed:
+            return {"Update", "Could not check", "GitHub did not answer. Check your connection and choose it to try again.", false};
+        default: return {"Update", "Check now", "Asks GitHub whether there is a newer version.", false};
+        }
+    case RowUpdateCheck:
+        return {"Check at start", s.update_check ? "On" : "Off",
+                "Looks for a newer version on GitHub each time the game starts and tells you when there is one. Nothing "
+                "is downloaded by itself."};
     case RowTrophies: {
         int got = 0, total = 0;
         {
@@ -911,6 +937,11 @@ void DisplaySettingsBox() {
     PageText(dl, text_font, version_size,
              ImVec2(x1 - pad - TextWidth(text_font, version_size, version.c_str()), top + pad - 12.0f * px), version.c_str(),
              PageInk::TextDim);
+    if (const std::string newer = DeceptionUpdate::Newer(); !newer.empty()) {
+        const std::string text = newer + " available";
+        PageText(dl, text_font, version_size,
+                 ImVec2(x1 - pad - TextWidth(text_font, version_size, text.c_str()), top + pad + 14.0f * px), text.c_str(), PageInk::Title);
+    }
 
     // The tabs, between the buttons that go through them.
     const float tabs_x0 = x0 + pad + 70.0f * px, tabs_x1 = x1 - pad - 70.0f * px;

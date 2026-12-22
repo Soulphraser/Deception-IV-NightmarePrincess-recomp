@@ -10,9 +10,10 @@
 //
 //     deception-setup.exe --game <package or dump> [--update <folder>|--no-update] [--save <folder>] [--copy-saves]
 //                           [--dlc <folder>|--no-dlc] [--skip-intro|--play-intro]
-//                           [--shortcut <folder>|desktop] [--progress]
+//                           [--shortcut <folder>|desktop] [--steam] [--progress]
 
 #include "setup.h"
+#include "steam.h"
 
 #include <windows.h>
 #include <commctrl.h>
@@ -75,7 +76,7 @@ constexpr wchar_t kUsage[] =
     L"usage: deception-setup.exe --game <package or dump> [--update <folder>|--no-update]\n"
     L"                             [--save <folder>] [--copy-saves]\n"
     L"                             [--dlc <folder>|--no-dlc] [--skip-intro|--play-intro]\n"
-    L"                             [--shortcut <folder>|desktop] [--progress]\n"
+    L"                             [--shortcut <folder>|desktop] [--steam] [--progress]\n"
     L"  --game        the game's decrypted package (.pkg), or its dump folder (eboot.bin, sce_module,\n"
     L"                sce_sys, FILE_PS4); only ever read. A package is unpacked into dump here, with\n"
     L"                the update and DLC packages found next to it\n"
@@ -89,13 +90,14 @@ constexpr wchar_t kUsage[] =
     L"                skip the start-up logos and notices, or show them again\n"
     L"                (settings.ini skip_intro; default: leave it as it is)\n"
     L"  --shortcut    also write the game's shortcut into this folder, or onto the Desktop\n"
+    L"  --steam       also add the game to your Steam library (Steam is closed for it and started again)\n"
     L"  --progress    also print each step as \"progress <0 to 1> <step>\" (RecompLauncher)\n"
     L"Sets up the folder this exe is in. With no arguments, opens the setup window.";
 
 int run_cli(const std::vector<std::wstring>& args) {
     Console con;
     std::wstring game, save, shortcut, dlc, update;
-    bool copy_saves = false, no_dlc = false, no_update = false, progress = false;
+    bool copy_saves = false, no_dlc = false, no_update = false, progress = false, steam = false;
     std::optional<bool> skip_intro;
     for (size_t i = 0; i < args.size(); ++i) {
         const std::wstring& a = args[i];
@@ -109,6 +111,8 @@ int run_cli(const std::vector<std::wstring>& args) {
             *value = args[++i];
         } else if (a == L"--copy-saves") {
             copy_saves = true;
+        } else if (a == L"--steam") {
+            steam = true;
         } else if (a == L"--progress") {
             progress = true;
         } else if (a == L"--skip-intro" || a == L"--play-intro") {
@@ -148,6 +152,9 @@ int run_cli(const std::vector<std::wstring>& args) {
             setup::create_shortcut(exe, lnk);
             con.out(L"shortcut " + lnk.wstring());
         }
+        if (steam && setup::add_to_steam(exe, setup::read_paths(opt.root)->game, [&](const std::wstring& line) { con.out(line); }) ==
+                         setup::SteamResult::AlreadyThere)
+            con.out(L"Steam has the game already");
         con.out(L"\nDone. Run " + exe.wstring());
         return 0;
     } catch (const setup::Error& e) {
@@ -176,11 +183,13 @@ enum : int {
     kUpdatePackage,
     kPlay,
     kSkipIntro,
+    kSteam,
 };
 // The fonts in setup.rc (RCDATA), the same as the game's Display Settings page.
 enum : int { kTitleFont = 201, kTextFont = 202 };
 enum : UINT {
     kMsgStep = WM_APP + 1, // wParam: per mille done; lParam: std::wstring* what
+    kMsgSteam,            // wParam: 1 ok; lParam: std::wstring* what to say
     kMsgDone,             // wParam: 1 ok; lParam: std::wstring* exe path or error
 };
 
@@ -208,7 +217,7 @@ struct Folder {
 };
 
 struct Ui {
-    HWND wnd = nullptr, play = nullptr, install = nullptr, exit = nullptr, skip_intro = nullptr;
+    HWND wnd = nullptr, play = nullptr, install = nullptr, steam = nullptr, exit = nullptr, skip_intro = nullptr;
     Folder game{L"GAME (PKG OR FOLDER)", 90, true}, update{L"UPDATE (OPTIONAL)", 166, true}, dlc{L"DLC (OPTIONAL)", 242},
         save{L"SAVE FOLDER", 318};
     std::vector<HWND> inputs; // disabled while installing (Play Game too, and until the folder is set up)
@@ -470,6 +479,8 @@ void set_busy(bool busy) {
     for (HWND h : ui.inputs)
         EnableWindow(h, !busy);
     EnableWindow(ui.play, !busy && setup::ready(ui.root));
+    EnableWindow(ui.steam, !busy && setup::ready(ui.root));
+    InvalidateRect(ui.steam, nullptr, FALSE);
     validate();
 }
 
@@ -590,6 +601,36 @@ void start_install() {
     }).detach();
 }
 
+// The game into the Steam library. A running Steam has to close for it, which the player is asked about.
+void add_steam() {
+    if (ui.busy)
+        return;
+    if (setup::steam_folder().empty()) {
+        MessageBoxW(ui.wnd, L"Steam was not found on this PC.", kTitle, MB_OK | MB_ICONINFORMATION);
+        return;
+    }
+    if (setup::steam_running() &&
+        MessageBoxW(ui.wnd,
+                    L"Steam has to close for a moment to add the game. It starts again by itself.\n\n"
+                    L"Finish any game or download in Steam first.\n\nClose Steam and add the game?",
+                    kTitle, MB_YESNO | MB_ICONQUESTION) != IDYES)
+        return;
+    set_status(L"Adding the game to Steam...");
+    set_busy(true);
+    std::thread([root = ui.root, wnd = ui.wnd] {
+        auto log = [](const std::wstring& line) { OutputDebugStringW((line + L"\n").c_str()); };
+        try {
+            const auto paths = setup::read_paths(root);
+            const auto result = setup::add_to_steam(root / setup::kGameExe, paths ? paths->game : fs::path(), log);
+            PostMessageW(wnd, kMsgSteam, 1, reinterpret_cast<LPARAM>(new std::wstring(
+                result == setup::SteamResult::Added ? L"Added to Steam. The game is in your library, under Deception IV."
+                                                    : L"The game is in your Steam library already.")));
+        } catch (const setup::Error& e) {
+            PostMessageW(wnd, kMsgSteam, 0, reinterpret_cast<LPARAM>(new std::wstring(e.message)));
+        }
+    }).detach();
+}
+
 void finish_install(bool ok, const std::wstring& value) {
     ui.progress = -1;
     if (ok) {
@@ -653,14 +694,16 @@ void create_controls() {
     add_folder(ui.save, kSaveEdit, kSaveBrowse);
     ui.skip_intro = add(WC_BUTTONW, L"Skip the intro logos and go straight to the title screen",
                         WS_TABSTOP | BS_OWNERDRAW, rect(kRowLeft + 4, 398, kRowRight - kRowLeft - 8, 30), kSkipIntro);
-    // Play Game, Install and Exit, centred under the rule.
-    constexpr int kButtonWidth = 156, kButtonGap = 12, kButtonsLeft = (kWidth - 3 * kButtonWidth - 2 * kButtonGap) / 2;
+    // Play Game, Install, Add to Steam and Exit, centred under the rule.
+    constexpr int kButtonWidth = 136, kButtonGap = 10, kButtonsLeft = (kWidth - 4 * kButtonWidth - 3 * kButtonGap) / 2;
     ui.play = add(WC_BUTTONW, L"Play Game", WS_TABSTOP | BS_OWNERDRAW,
                   rect(kButtonsLeft, kButtonsTop, kButtonWidth, 36), kPlay);
     ui.install = add(WC_BUTTONW, L"Install", WS_TABSTOP | BS_OWNERDRAW,
                      rect(kButtonsLeft + kButtonWidth + kButtonGap, kButtonsTop, kButtonWidth, 36), IDOK);
+    ui.steam = add(WC_BUTTONW, L"Add to Steam", WS_TABSTOP | BS_OWNERDRAW,
+                   rect(kButtonsLeft + 2 * (kButtonWidth + kButtonGap), kButtonsTop, kButtonWidth, 36), kSteam);
     ui.exit = add(WC_BUTTONW, L"Exit", WS_TABSTOP | BS_OWNERDRAW,
-                  rect(kButtonsLeft + 2 * (kButtonWidth + kButtonGap), kButtonsTop, kButtonWidth, 36), IDCANCEL);
+                  rect(kButtonsLeft + 3 * (kButtonWidth + kButtonGap), kButtonsTop, kButtonWidth, 36), IDCANCEL);
     ui.inputs = {ui.game.edit, ui.game.pick, ui.game.browse, ui.update.edit, ui.update.pick, ui.update.browse, ui.dlc.edit, ui.dlc.browse, ui.save.edit, ui.save.browse,
                  ui.skip_intro, ui.exit};
 
@@ -705,6 +748,9 @@ LRESULT CALLBACK wnd_proc(HWND wnd, UINT msg, WPARAM wp, LPARAM lp) {
         case IDCANCEL:
             if (!ui.busy)
                 DestroyWindow(wnd);
+            return 0;
+        case kSteam:
+            add_steam();
             return 0;
         case kSkipIntro:
             ui.skip = !ui.skip;
@@ -783,6 +829,14 @@ LRESULT CALLBACK wnd_proc(HWND wnd, UINT msg, WPARAM wp, LPARAM lp) {
     case kMsgDone: {
         std::unique_ptr<std::wstring> value(reinterpret_cast<std::wstring*>(lp));
         finish_install(wp == 1, *value);
+        return 0;
+    }
+    case kMsgSteam: {
+        std::unique_ptr<std::wstring> value(reinterpret_cast<std::wstring*>(lp));
+        set_busy(false);
+        set_status(wp == 1 ? *value : L"The game was not added to Steam.", wp != 1);
+        if (wp != 1)
+            MessageBoxW(wnd, value->c_str(), kTitle, MB_OK | MB_ICONERROR);
         return 0;
     }
     case WM_CLOSE:

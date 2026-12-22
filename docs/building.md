@@ -175,6 +175,9 @@ passes also publishes the Windows zip and the Linux tarball as a GitHub release 
 The release's text is the tag's section of `CHANGELOG.md` (`## v0.4` up to the next `## `), then
 the install instructions. Write the section first: a tag without one fails the `notes` job at once
 and does not publish. `python tools/release_notes.py v0.4` prints what the release will say.
+A full release's text also takes in the sections of the pre-releases before it. **Tidy releases** (Actions
+tab, run by hand; `tools/tidy_releases.py`) refreshes the full releases' texts that way, deletes the
+pre-releases they cover and moves tags on unverified commits to ones GitHub signs.
 
 ```bash
 python tools/release_notes.py v0.1.0   # the section is there

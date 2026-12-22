@@ -206,6 +206,8 @@ struct Values {
     std::atomic<int> shadow_quality{1};
     /// The chime with a trophy's unlock card (key trophy_sound, DECEPTION_TROPHY_SOUND; on by default).
     std::atomic<bool> trophy_sound{true};
+    /// Ask GitHub for a newer release as the game starts (key update_check; deception_update.cpp).
+    std::atomic<bool> update_check{true};
     /// HDR output (key hdr, DECEPTION_HDR; off by default): the game is told the display takes
     /// BT.2020 PQ and switches its own output to HDR. Read once, before the game starts.
     bool startup_hdr = false;

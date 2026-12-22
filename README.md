@@ -17,7 +17,7 @@ This requires you to provide a decrypted dump of your own copy of the game. Only
 ## Features
 
 - **Any window size:** windowed, borderless or fullscreen, at 720p, 900p, 1080p, 1440p, 4K and more. The picture is scaled to the window, with AMD FSR 1 RCAS sharpening.
-- **Internal resolution:** draw the game itself at 1080p (as on PS4), 1440p or 4K, changed while you play.
+- **Internal resolution:** draw the game itself at 1080p (as on PS4), 1440p or 4K, changed while you play. The shadows can be sharper too.
 - **PKG or folder:** the setup takes a decrypted PKG as it is, no extracting needed, or an extracted folder.
 - **Update and DLC support** from your own dumps, as PKGs or folders.
 - **Built in skip intro:** (optionally) goes straight to the title screen ("Press ANY button"), without the logos and the autosave notice.
@@ -26,7 +26,8 @@ This requires you to provide a decrypted dump of your own copy of the game. Only
 - **Your controller's buttons on screen:** Xbox, Steam Deck, Nintendo Switch or PlayStation symbols, following the controller in use.
 - **Keyboard and any gamepad.** DualShock 4 and DualSense work as they are, Xbox-style pads by
   button position.
-- **Easy setup:** the same setup window on Windows and Linux. Choose your game and press Install; it can add a desktop shortcut (on Linux, an application menu entry).
+- **Easy setup:** the same setup window on Windows and Linux. Choose your game and press Install; it can add a desktop shortcut (on Linux, an application menu entry), and **Add to Steam** puts the game in your Steam library.
+- **Update notice:** the game tells you when a newer version is out.
 - **Portable:** saves, settings and shader caches stay in the game's folder (nothing in `%APPDATA%`).
 
 ### Internal resolution
@@ -69,6 +70,7 @@ What it does not change: the game still runs at its native 30 FPS (see [Frame ra
 3. Run `deception-setup.exe`.
 4. Choose your **game**: press **PKG...** for a decrypted PKG or **Folder...** for an extracted dump, or drop either on the window. The **update** and **DLC** are optional and work the same way; those next to the game are found by themselves (PKGs beside the game's PKG, or `<game>-patch` as shadPS4 keeps it). The **save folder** is `save` inside the release folder unless you change it. Each row says whether your choice is usable, and **Install** turns on once the game is. Press it: setup prepares the game (a few seconds from a folder, a little longer from a PKG) and offers a desktop shortcut. Your PKGs and dumps are only read, never changed.
 5. Press **Play Game**. Later, start `deception.exe` or the shortcut.
+6. For Steam, press **Add to Steam** in the setup. The game shows up in your library with its artwork, made from your own copy of the game. Steam has to close for a moment and starts again by itself; your list of non-Steam games is backed up first.
 
 Run `deception-setup.exe` again any time to change folders; it offers to copy your saves when the save folder moves. Untick **Skip the intro** there (or set `skip_intro=0` in `settings.ini`) to see the logos again.
 
@@ -76,7 +78,7 @@ The setup also works from the command line:
 
 ```
 deception-setup.exe --game <PKG or folder> [--update <PKG or folder>|--no-update] [--dlc <PKG or folder>|--no-dlc]
-                    [--save <folder>] [--skip-intro|--play-intro] [--shortcut desktop]
+                    [--save <folder>] [--skip-intro|--play-intro] [--shortcut desktop] [--steam]
 ```
 
 ### Works with RecompLauncher
@@ -90,7 +92,7 @@ This port works with [RecompLauncher](https://recomplauncher.com), which install
    takes the same arguments as on Windows.
 3. Start the game from the menu entry it adds (**Deception IV: The Nightmare Princess**), or run `./deception`.
 
-On a Steam Deck, do this in Desktop Mode; _Add a Non-Steam Game_ in Steam then lists the menu entry.
+On a Steam Deck, do this in Desktop Mode and press **Add to Steam**: the game is then in your library in Gaming Mode too.
 
 ### Updating
 
@@ -132,6 +134,7 @@ All three console versions write the same save files, so your progress carries o
 - VSync, and tearing with VSync off (the least input delay);
 - sharpening (AMD FSR 1 RCAS, on by default), applied at once; **F9** also switches it over the game, to compare;
 - internal resolution: 1080p (the game's own, default), 1440p or 4K, applied at once. Higher is sharper with fewer jagged edges, on a 1080p screen too, and needs a stronger graphics card;
+- shadows: the game's own (default) or High, which draws them at twice the detail in each direction, applied at once;
 - upscaling: bilinear (default) or AMD FSR 1 EASU, for screens bigger than the internal resolution, applied at once;
 - anti-aliasing: off (default), FXAA or SMAA, applied at once; **F8** goes through them over the game, to compare;
 - anisotropic filtering: the game's own (default), 2x, 4x, 8x or 16x, applied at the next start (closing the page offers to restart the game);
@@ -139,7 +142,7 @@ All three console versions write the same save files, so your progress carries o
 - picture: brightness, contrast, saturation and how strong the sharpening is;
 - audio: volume, silence while another window is in front, speakers and the trophy sound;
 - controls: button symbols (Automatic follows the controller; or PlayStation, Xbox, Steam Deck, Nintendo Switch), stick deadzone and vibration strength. The symbols only change what is drawn: every button keeps its place;
-- extras: Trophies, a screenshot (**F12**; PNG files in the `screenshots` folder beside your saves, at the internal resolution whatever the window's size) and save backups. With backups on (the default), a start that finds new saves copies them to `backups` beside your saves first; the last 10 are kept.
+- extras: Trophies, a screenshot (**F12**; PNG files in the `screenshots` folder beside your saves, at the internal resolution whatever the window's size) and save backups. With backups on (the default), a start that finds new saves copies them to `backups` beside your saves first; the last 10 are kept. The Update row says whether a newer version is out and opens its download page; the game asks GitHub at each start unless **Check at start** is off (`update_check=0`). It sends nothing about you or your PC, and downloads nothing by itself.
 
 ### Frame rate
 

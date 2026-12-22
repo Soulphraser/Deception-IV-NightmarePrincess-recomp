@@ -5,6 +5,13 @@ Each release's section becomes the text of its GitHub release (`tools/release_no
 tagging: a tag without one does not publish. Keep each entry on one line: GitHub shows a line break
 in release text as a break.
 
+## v0.5.0
+
+- **Test build (pre-release).**
+- **Update notice:** the game tells you when a newer version is out, with a small note after the start and a row on the settings page (Settings > Extras) that opens the download page. It only asks GitHub for the version list: nothing about you is sent and nothing is downloaded by itself. **Check at start** turns it off.
+- **Add to Steam:** a new button in the setup puts the game in your Steam library, with artwork made from your own copy of the game. If Steam is open, it closes for a moment and starts again. Your list of non-Steam games is backed up first. On a Steam Deck, do it in Desktop Mode.
+- **Sharper shadows:** Settings > Display > Shadows > High draws shadows at twice the detail in each direction, for smoother outlines. It applies at once; Normal (the game's own) stays the default.
+
 ## v0.4.1
 
 - **New Game no longer asks to carry over Deception IV: Blood Ties save data.** That data came from PlayStation Network, which isn't available here, so the game goes on as if you had answered No. The warning that a new game replaces your current save is still there.

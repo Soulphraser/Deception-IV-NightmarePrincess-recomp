@@ -3,6 +3,7 @@
 // folder), its update, the DLC, the save folder, the intro option, then Play Game, Install and Exit.
 // Files and folders can also be typed, pasted or dropped on the window.
 #include "setup.h"
+#include "steam.h"
 #include "window_linux.h"
 
 #include "gold_ui.h"
@@ -161,6 +162,40 @@ void Start(setup::Options opt) {
     });
 }
 
+// The game into the Steam library. A running Steam has to close for it, which the player is asked about.
+void AddToSteam() {
+    if (setup::steam_folder().empty()) {
+        st.question = State::Question{"Steam was not found on this PC.", false, {}};
+        return;
+    }
+    const auto add = [](bool yes) {
+        if (!yes) return;
+        st.busy = true;
+        Say("Adding the game to Steam...");
+        if (st.worker.joinable()) st.worker.join();
+        st.worker = std::thread([root = st.root] {
+            std::string said, wrong;
+            try {
+                const auto paths = setup::read_paths(root);
+                const auto result = setup::add_to_steam(root / setup::kGameExe, paths ? paths->game : fs::path(),
+                                                        [](const std::wstring& line) { SDL_Log("%s", setup::narrow(line).c_str()); });
+                said = result == setup::SteamResult::Added ? "Added to Steam. The game is in your library, under Deception IV."
+                                                           : "The game is in your Steam library already.";
+            } catch (const setup::Error& e) {
+                wrong = setup::narrow(e.message);
+            }
+            Post([said, wrong] {
+                st.busy = false;
+                Say(wrong.empty() ? said : "The game was not added to Steam.", !wrong.empty());
+                if (!wrong.empty()) st.question = State::Question{wrong, false, {}};
+            });
+        });
+    };
+    if (!setup::steam_running()) return add(true);
+    st.question = State::Question{"Steam has to close for a moment to add the game. It starts again by itself.\n\n"
+                                  "Finish any game or download in Steam first.\n\nClose Steam and add the game?", false, add};
+}
+
 void Install() {
     setup::Options opt;
     opt.root = st.root;
@@ -277,9 +312,10 @@ bool Page(SDL_Window* window) {
     bool usable = !st.busy && st.typed < 0;
     for (const setup::Check& c : st.check) usable &= c.ok;
     const bool play_first = st.ready && !st.busy;
-    if (Button("##play", "Play Game", P(74, 516), {S(156), S(36)}, play_first, false, play_first)) st.play = st.quit = true;
-    if (Button("##install", "Install", P(242, 516), {S(156), S(36)}, !play_first, false, usable)) Install();
-    if (Button("##exit", "Exit", P(410, 516), {S(156), S(36)}, false, false, !st.busy)) st.quit = true;
+    if (Button("##play", "Play Game", P(33, 516), {S(136), S(36)}, play_first, false, play_first)) st.play = st.quit = true;
+    if (Button("##install", "Install", P(179, 516), {S(136), S(36)}, !play_first, false, usable)) Install();
+    if (Button("##steam", "Add to Steam", P(325, 516), {S(136), S(36)}, false, false, play_first)) AddToSteam();
+    if (Button("##exit", "Exit", P(471, 516), {S(136), S(36)}, false, false, !st.busy)) st.quit = true;
     ImGui::End();
     if (st.question) Ask();
     return !st.quit;

@@ -9,9 +9,10 @@
 //
 //     deception-setup --game <package or dump> [--save <folder>] [--copy-saves]
 //                       [--update <folder>|--no-update] [--dlc <folder>|--no-dlc] [--skip-intro|--play-intro]
-//                       [--shortcut <folder>|desktop|menu] [--progress]
+//                       [--shortcut <folder>|desktop|menu] [--steam] [--progress]
 
 #include "setup.h"
+#include "steam.h"
 #include "window_linux.h"
 
 #include <unistd.h>
@@ -40,7 +41,7 @@ constexpr wchar_t kUsage[] =
     L"usage: deception-setup --game <package or dump> [--update <folder>|--no-update]\n"
     L"                         [--save <folder>] [--copy-saves]\n"
     L"                         [--dlc <folder>|--no-dlc] [--skip-intro|--play-intro]\n"
-    L"                         [--shortcut <folder>|desktop|menu] [--progress]\n"
+    L"                         [--shortcut <folder>|desktop|menu] [--steam] [--progress]\n"
     L"  --game        the game's decrypted package (.pkg), or its dump folder (eboot.bin, sce_module,\n"
     L"                sce_sys, FILE_PS4); only ever read. A package is unpacked into dump here, with\n"
     L"                the update and DLC packages found next to it\n"
@@ -55,6 +56,7 @@ constexpr wchar_t kUsage[] =
     L"                (settings.ini skip_intro; default: leave it as it is)\n"
     L"  --shortcut    also write the game's desktop entry into this folder, onto the Desktop or into\n"
     L"                the application menu\n"
+    L"  --steam       also add the game to your Steam library (Steam is closed for it and started again)\n"
     L"  --progress    also print each step as \"progress <0 to 1> <step>\" (RecompLauncher)\n"
     L"Sets up the folder this program is in. With no arguments, opens the setup window; --terminal asks in the terminal instead.";
 
@@ -68,7 +70,7 @@ fs::path shortcut_folder(const std::wstring& where) {
 
 int run_cli(const std::vector<std::wstring>& args) {
     std::wstring game, save, shortcut, dlc, update;
-    bool copy_saves = false, no_dlc = false, no_update = false, progress = false;
+    bool copy_saves = false, no_dlc = false, no_update = false, progress = false, steam = false;
     std::optional<bool> skip_intro;
     for (size_t i = 0; i < args.size(); ++i) {
         const std::wstring& a = args[i];
@@ -82,6 +84,8 @@ int run_cli(const std::vector<std::wstring>& args) {
             *value = args[++i];
         } else if (a == L"--copy-saves") {
             copy_saves = true;
+        } else if (a == L"--steam") {
+            steam = true;
         } else if (a == L"--progress") {
             progress = true;
         } else if (a == L"--skip-intro" || a == L"--play-intro") {
@@ -121,6 +125,8 @@ int run_cli(const std::vector<std::wstring>& args) {
             setup::create_shortcut(exe, entry);
             out(L"shortcut " + setup::text(entry));
         }
+        if (steam && setup::add_to_steam(exe, setup::read_paths(opt.root)->game, out) == setup::SteamResult::AlreadyThere)
+            out(L"Steam has the game already");
         out(L"\nDone. Run " + setup::text(exe));
         return 0;
     } catch (const setup::Error& e) {
@@ -298,6 +304,18 @@ int run_asking(Asker& ask) {
             fs::path entry = setup::applications_folder() / setup::kShortcutName;
             setup::create_shortcut(exe, entry);
             ask.log(L"Menu entry " + setup::text(entry));
+        }
+        if (!setup::steam_folder().empty() &&
+            ask.choose(setup::steam_running() ? L"Add the game to your Steam library?\n\nSteam closes for a moment and starts again."
+                                              : L"Add the game to your Steam library?",
+                       {L"No", L"Yes"}) == 1) {
+            try {
+                const bool added = setup::add_to_steam(exe, setup::read_paths(root)->game, [&](const std::wstring& line) { ask.log(line); }) ==
+                                   setup::SteamResult::Added;
+                ask.tell(added ? L"Added to Steam." : L"Steam has the game already.", false);
+            } catch (const setup::Error& e) { // the install itself is done
+                ask.tell(e.message, true);
+            }
         }
     } catch (const setup::Error& e) {
         ask.tell(e.message, true);

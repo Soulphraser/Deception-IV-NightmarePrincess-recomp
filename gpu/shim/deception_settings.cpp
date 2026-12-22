@@ -113,6 +113,8 @@ void Set(Values& v, const std::string& key, const std::string& value) {
         v.anisotropy = level;
     } else if (key == "shadow_quality") {
         v.shadow_quality = value == "2" || value == "high" ? 2 : 1;
+    } else if (key == "update_check") {
+        v.update_check = Truthy(value);
     } else if (key == "trophy_sound") {
         v.trophy_sound = Truthy(value);
     } else if (key == "fps_counter") {
@@ -160,6 +162,7 @@ std::vector<std::pair<std::string, std::string>> DisplayKeys() {
         {"fps_counter", v.fps_counter ? "1" : "0"},
         {"shadow_quality", std::to_string(v.shadow_quality.load())},
         {"trophy_sound", v.trophy_sound ? "1" : "0"},
+        {"update_check", v.update_check ? "1" : "0"},
         {"hdr", v.hdr ? "1" : "0"},
     };
 }
@@ -296,6 +299,7 @@ void Load() {
         {"DECEPTION_FPS_COUNTER", "fps_counter"},
         {"DECEPTION_SHADOW_QUALITY", "shadow_quality"},
         {"DECEPTION_TROPHY_SOUND", "trophy_sound"},
+        {"DECEPTION_UPDATE_CHECK", "update_check"},
     };
     for (const auto& [env, key] : env_keys) {
         if (const char* value = std::getenv(env); value && value[0]) {
