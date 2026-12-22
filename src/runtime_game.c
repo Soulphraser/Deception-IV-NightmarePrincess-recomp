@@ -125,9 +125,23 @@ static void title_entries(unsigned char *image) {
     deception_gpu_title_labels();
 }
 
+/* settings.ini skip_intro: the game starts at its title screen ("Press ANY button"). Its screens are
+ * numbered modes: the boot mode (0) asks for 7, the KOEI TECMO and TECMO logos and the autosave
+ * notice, which then asks for 5, the check of the save data, and that leads to 8, the title. Here
+ * the boot mode asks for 5 itself (the number in its mov dword [rdi+0x14],7). */
+static void skip_intro(unsigned char *image) {
+    enum { REQUEST=0xa47cd };
+    static const unsigned char original[]={0xc7,0x47,0x14,0x07,0x00,0x00,0x00,0xc7,0x47,0x08,0x00,0x00,0x00,0x00};
+    if (!deception_skip_intro()) return;
+    if (memcmp(image+REQUEST,original,sizeof(original))) { puts("Intro: not the code this runner knows; it plays"); return; }
+    write_code(image+REQUEST+3,"\x05",1);
+    puts("Intro: skipped (settings.ini skip_intro=1)");
+}
+
 /* loader.c, before the game's code starts: the changes to the image above, then the call traces. */
 void runtime_game_patch(unsigned char *image) {
     title_entries(image);
+    skip_intro(image);
     poke(image);
     const char *list=getenv("DECEPTION_TRACE_CALLS");
     if (!list || !*list) return;

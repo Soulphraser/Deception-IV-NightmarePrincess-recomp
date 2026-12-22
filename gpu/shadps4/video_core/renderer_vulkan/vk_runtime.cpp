@@ -226,6 +226,11 @@ Runtime::TransferMark::~TransferMark() {
 
 void Runtime::UploadImage(VideoCore::Image* dst, const VideoCore::Buffer* src,
                           std::span<const vk::BufferImageCopy> upload_copies) {
+    if (dst->backing->lines != VideoCore::Image::GuestLines) {
+        const auto& extent = upload_copies.front().imageExtent;
+        SetBackingLines(dst, VideoCore::Image::GuestLines,
+                        extent.width < dst->info.size.width || extent.height < dst->info.size.height);
+    }
     SetBackingSamples(dst, dst->info.num_samples, false);
     scheduler.EndRendering();
     const TransferMark mark{*this, "image upload", *dst};
@@ -257,7 +262,16 @@ void Runtime::UploadImage(VideoCore::Image* dst, const VideoCore::Buffer* src,
 }
 
 void Runtime::CopyAliasImage(VideoCore::Image* src, VideoCore::Image* dst,
-                             const vk::Extent3D& extent) {
+                             const vk::Extent3D& guest_extent) {
+    vk::Extent3D extent = guest_extent;
+    if (extent.width == src->info.size.width && extent.height == src->info.size.height) {
+        MatchBackingLines(src, dst);
+        extent.width = src->HostSize(extent.width);
+        extent.height = src->HostSize(extent.height);
+    } else {
+        SetBackingLines(src, VideoCore::Image::GuestLines);
+        SetBackingLines(dst, VideoCore::Image::GuestLines);
+    }
     SetBackingSamples(src, src->info.num_samples);
     SetBackingSamples(dst, dst->info.num_samples);
     scheduler.EndRendering();
@@ -285,6 +299,7 @@ void Runtime::CopyAliasImage(VideoCore::Image* src, VideoCore::Image* dst,
 
 void Runtime::DownloadImage(VideoCore::Image* src, const VideoCore::Buffer* dst,
                             std::span<const vk::BufferImageCopy> download_copies) {
+    SetBackingLines(src, VideoCore::Image::GuestLines);
     SetBackingSamples(src, src->info.num_samples);
     scheduler.EndRendering();
     const TransferMark mark{*this, "image download", *src};
@@ -324,8 +339,9 @@ void Runtime::CopyImage(VideoCore::Image* src, VideoCore::Image* dst) {
                   vk::to_string(src->info.pixel_format), vk::to_string(dst->info.pixel_format));
     }
 
-    const u32 base_width = src->info.size.width;
-    const u32 base_height = src->info.size.height;
+    MatchBackingLines(src, dst);
+    const u32 base_width = src->HostSize(src->info.size.width);
+    const u32 base_height = src->HostSize(src->info.size.height);
     const u32 base_depth =
         dst->info.type == AmdGpu::ImageType::Color3D ? dst->info.size.depth : src->info.size.depth;
 
@@ -418,6 +434,7 @@ void Runtime::CopyImageWithBuffer(VideoCore::Image* src, VideoCore::Image* dst,
     const u32 num_mips = std::min(src->info.resources.levels, dst->info.resources.levels);
     const u32 num_layers = std::min(src->info.resources.layers, dst->info.resources.layers);
     ASSERT(src->info.resources.layers == dst->info.resources.layers && num_mips == 1);
+    MatchBackingLines(src, dst);
 
     SetBackingSamples(dst, dst->info.num_samples, false);
     SetBackingSamples(src, src->info.num_samples);
@@ -433,7 +450,8 @@ void Runtime::CopyImageWithBuffer(VideoCore::Image* src, VideoCore::Image* dst,
             .layerCount = num_layers,
         },
         .imageOffset = {0, 0, 0},
-        .imageExtent = {src->info.size.width, src->info.size.height, src->info.size.depth},
+        .imageExtent = {src->HostSize(src->info.size.width), src->HostSize(src->info.size.height),
+                        src->info.size.depth},
     };
     const auto copy_size = BufferImageCopySize(buffer_copy, src->info.pixel_format);
 
@@ -476,6 +494,8 @@ void Runtime::CopyImageWithBuffer(VideoCore::Image* src, VideoCore::Image* dst,
 }
 
 void Runtime::CopyMip(VideoCore::Image* src, VideoCore::Image* dst, u32 mip, u32 slice) {
+    SetBackingLines(src, VideoCore::Image::GuestLines);
+    SetBackingLines(dst, VideoCore::Image::GuestLines);
     const auto dst_dim = dst->info.props.is_block ? 2 : 0;
     const auto mip_block_w = std::max(dst->info.size.width >> (mip + dst_dim), 1u);
     const auto mip_block_h = std::max(dst->info.size.height >> (mip + dst_dim), 1u);
@@ -547,6 +567,7 @@ void Runtime::CopyColorAndDepth(VideoCore::Image* src, VideoCore::Image* dst) {
     } else if (src->info.num_samples == 1 && (dst->info.num_samples > 1 || guest_ms_depth) &&
                dst->info.props.is_depth) {
         // Perform a rendering pass to transfer the channels of source as samples in dest.
+        SetBackingLines(src, VideoCore::Image::GuestLines);
         bool needs_flush =
             Transit(src, vk::ImageLayout::eShaderReadOnlyOptimal,
                     vk::PipelineStageFlagBits2::eFragmentShader, vk::AccessFlagBits2::eShaderRead);
@@ -568,6 +589,7 @@ void Runtime::CopyColorAndDepth(VideoCore::Image* src, VideoCore::Image* dst) {
 
 void Runtime::CopyDepthStencil(VideoCore::Image* src, VideoCore::Image* dst,
                                const VideoCore::SubresourceRange& sub_range) {
+    MatchBackingLines(src, dst);
     scheduler.EndRendering();
 
     bool needs_flush =
@@ -596,7 +618,7 @@ void Runtime::CopyDepthStencil(VideoCore::Image* src, VideoCore::Image* dst,
             .layerCount = sub_range.extent.layers,
         },
         .dstOffset = {0, 0, 0},
-        .extent = {dst->info.size.width, dst->info.size.height, 1},
+        .extent = {dst->HostSize(dst->info.size.width), dst->HostSize(dst->info.size.height), 1},
     };
 
     scheduler.Record([src_image = src->GetImage(), dst_image = dst->GetImage(),
@@ -612,6 +634,7 @@ void Runtime::CopyDepthStencil(VideoCore::Image* src, VideoCore::Image* dst,
 void Runtime::ResolveImage(VideoCore::Image* src, VideoCore::Image* dst,
                            const VideoCore::SubresourceRange& src_range,
                            const VideoCore::SubresourceRange& dst_range) {
+    MatchBackingLines(src, dst);
     SetBackingSamples(dst, 1, false);
     scheduler.EndRendering();
 
@@ -644,7 +667,7 @@ void Runtime::ResolveImage(VideoCore::Image* src, VideoCore::Image* dst,
                 .layerCount = dst_layers,
             },
             .dstOffset = {0, 0, 0},
-            .extent = {src->info.size.width, src->info.size.height, 1},
+            .extent = {src->HostSize(src->info.size.width), src->HostSize(src->info.size.height), 1},
         };
         scheduler.Record([src_image = src->GetImage(), dst_image = dst->GetImage(),
                           region](vk::CommandBuffer cmdbuf) {
@@ -667,7 +690,7 @@ void Runtime::ResolveImage(VideoCore::Image* src, VideoCore::Image* dst,
                 .layerCount = dst_layers,
             },
             .dstOffset = {0, 0, 0},
-            .extent = {src->info.size.width, src->info.size.height, 1},
+            .extent = {src->HostSize(src->info.size.width), src->HostSize(src->info.size.height), 1},
         };
         scheduler.Record([src_image = src->GetImage(), dst_image = dst->GetImage(),
                           region](vk::CommandBuffer cmdbuf) {
@@ -715,6 +738,7 @@ void Runtime::SetBackingSamples(VideoCore::Image* image, u32 num_samples, bool c
     if (!backing || backing->num_samples == num_samples) {
         return;
     }
+    SetBackingLines(image, VideoCore::Image::GuestLines, copy_backing);
     ASSERT_MSG(!image->info.props.is_depth, "Swapping samples is only valid for color images");
     VideoCore::Image::BackingImage* new_backing;
     auto it = std::ranges::find(backing_images, num_samples,
@@ -783,6 +807,110 @@ void Runtime::SetBackingSamples(VideoCore::Image* image, u32 num_samples, bool c
     }
 
     backing = new_backing;
+}
+
+void Runtime::SetBackingLines(VideoCore::Image* image, u32 lines, bool copy_backing) {
+    auto* const old = image->backing;
+    if (!old || old->lines == lines || !image->IsScalable()) {
+        return;
+    }
+    BeforeImageAccess();
+    auto& backings = image->backing_images;
+    const auto it = std::ranges::find_if(backings, [&](const auto& backing) {
+        return backing.num_samples == 1 && backing.lines == lines;
+    });
+    VideoCore::Image::BackingImage* target;
+    if (it == backings.end()) {
+        auto image_ci = old->image.image_ci;
+        image_ci.extent.width = image->info.size.width * lines / VideoCore::Image::GuestLines;
+        image_ci.extent.height = image->info.size.height * lines / VideoCore::Image::GuestLines;
+        target = &backings.emplace_back();
+        target->num_samples = 1;
+        target->lines = lines;
+        target->image = VideoCore::UniqueImage{instance.GetDevice(), instance.GetAllocator()};
+        target->image.Create(image_ci);
+        Vulkan::SetObjectName(instance.GetDevice(), target->image.image, "Image {}x{} {} {:#x} (scaled)",
+                              image_ci.extent.width, image_ci.extent.height,
+                              vk::to_string(image->info.pixel_format), image->info.guest_address);
+    } else {
+        target = std::addressof(*it);
+    }
+    static const bool log_changes = std::getenv("DECEPTION_LOG_SCALING") != nullptr;
+    if (log_changes) {
+        std::printf("Scaling: %llx %s %u -> %u lines%s\n",
+                    static_cast<unsigned long long>(image->info.guest_address),
+                    vk::to_string(image->info.pixel_format).c_str(), old->lines, lines,
+                    copy_backing ? "" : ", no copy");
+    }
+    scheduler.EndRendering();
+
+    // Formats that can't be blitted (some drivers' depth formats) start over from a clear picture.
+    const bool is_depth = image->info.props.is_depth;
+    const auto features = instance.GetPhysicalDevice()
+                              .getFormatProperties(old->image.image_ci.format)
+                              .optimalTilingFeatures;
+    constexpr auto blit = vk::FormatFeatureFlagBits::eBlitSrc | vk::FormatFeatureFlagBits::eBlitDst;
+    const bool can_blit = (features & blit) == blit;
+    const bool has_picture = old->state.layout != vk::ImageLayout::eUndefined ||
+                             !old->subresource_states.empty();
+    const vk::Image src = old->image.image;
+    if (copy_backing && can_blit && has_picture) {
+        Transit(image, vk::ImageLayout::eTransferSrcOptimal, vk::PipelineStageFlagBits2::eAllTransfer,
+                vk::AccessFlagBits2::eTransferRead);
+        FlushBarriers();
+    }
+    image->backing = target;
+    if (!copy_backing) {
+        return;
+    }
+    Transit(image, vk::ImageLayout::eTransferDstOptimal, vk::PipelineStageFlagBits2::eAllTransfer,
+            vk::AccessFlagBits2::eTransferWrite);
+    FlushBarriers();
+    const vk::Image dst = target->image.image;
+    if (!can_blit || !has_picture) {
+        const vk::ImageSubresourceRange range{image->aspect_mask, 0, 1, 0, 1};
+        scheduler.Record([dst, range, is_depth](vk::CommandBuffer cmdbuf) {
+            if (is_depth) {
+                cmdbuf.clearDepthStencilImage(dst, vk::ImageLayout::eTransferDstOptimal,
+                                              vk::ClearDepthStencilValue{1.0f, 0}, range);
+            } else {
+                cmdbuf.clearColorImage(dst, vk::ImageLayout::eTransferDstOptimal,
+                                       vk::ClearColorValue{}, range);
+            }
+        });
+        return;
+    }
+    const auto corner = [&](const VideoCore::Image::BackingImage& backing) {
+        const auto& extent = backing.image.image_ci.extent;
+        return vk::Offset3D{s32(extent.width), s32(extent.height), 1};
+    };
+    const vk::ImageSubresourceLayers layers{image->aspect_mask, 0, 0, 1};
+    const vk::ImageBlit region{
+        .srcSubresource = layers,
+        .srcOffsets = {{vk::Offset3D{0, 0, 0}, corner(*old)}},
+        .dstSubresource = layers,
+        .dstOffsets = {{vk::Offset3D{0, 0, 0}, corner(*target)}},
+    };
+    const auto filter =
+        !is_depth && (features & vk::FormatFeatureFlagBits::eSampledImageFilterLinear)
+            ? vk::Filter::eLinear
+            : vk::Filter::eNearest;
+    scheduler.Record([src, dst, region, filter](vk::CommandBuffer cmdbuf) {
+        cmdbuf.blitImage(src, vk::ImageLayout::eTransferSrcOptimal, dst,
+                         vk::ImageLayout::eTransferDstOptimal, region, filter);
+    });
+}
+
+void Runtime::MatchBackingLines(VideoCore::Image* src, VideoCore::Image* dst) {
+    if (src->backing->lines == dst->backing->lines) {
+        return;
+    }
+    if (src->IsScalable() && dst->IsScalable()) {
+        SetBackingLines(dst, src->backing->lines, false);
+    } else {
+        SetBackingLines(src, VideoCore::Image::GuestLines);
+        SetBackingLines(dst, VideoCore::Image::GuestLines);
+    }
 }
 
 bool Runtime::IsBufferAccessed(const VideoCore::Buffer* handle, u64 offset, u64 size,

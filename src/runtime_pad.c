@@ -475,11 +475,6 @@ static void replay_sample(PadData *d) {
     d->l2=s->l2; d->r2=s->r2;
 }
 
-/* settings.ini skip_intro: Cross taps that confirm the autosave notice (src/runtime_intro.c). */
-static void title_press(PadData *d) {
-    if (runtime_intro_cross()) d->buttons|=BTN_CROSS;
-}
-
 /* After a dialog closes, buttons still held (the Cross that accepted a name) stay hidden until
  * released: the game would take them as a new press. */
 static int hold_after_capture;
@@ -503,7 +498,6 @@ static void sample(PadData *d) {
     uint8_t *axes[4]={&d->left_x,&d->left_y,&d->right_x,&d->right_y};
     for (int i=0;i<4;++i) if (injected.stick[i]>=0) *axes[i]=(uint8_t)injected.stick[i];
     play_click(d);
-    title_press(d);
     if (hold_after_capture) {
         if (d->buttons) d->buttons=0;
         else hold_after_capture=0;

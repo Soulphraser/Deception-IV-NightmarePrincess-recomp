@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "setup.h"
+#include "pkg.h"
 
 #ifdef _WIN32
 #include <windows.h>
@@ -13,6 +14,7 @@
 #include <cstdlib>
 #endif
 
+#include <algorithm>
 #include <cwctype>
 #include <fstream>
 #include <iterator>
@@ -484,6 +486,166 @@ fs::path game_folder(const fs::path& path) {
     return fs::is_regular_file(p, ec) ? p.parent_path() : p;
 }
 
+namespace {
+
+// This game's packages: CUSA02859, or another region's by the same labels.
+bool ours(const pkg::Info& i) {
+    return i.title_id == "CUSA02859" || i.label.rfind(i.addon() ? "DLC0000" : "DECEPTIONNP", 0) == 0;
+}
+
+struct Package {
+    fs::path file;
+    pkg::Info info;
+};
+
+// This game's packages in `folder` and up to two folders down, by name.
+std::vector<Package> packages_in(const fs::path& folder) {
+    std::error_code ec;
+    std::vector<Package> found;
+    size_t seen = 0;
+    for (fs::recursive_directory_iterator it(folder, fs::directory_options::skip_permission_denied, ec), end;
+         !ec && it != end && ++seen < 20000; it.increment(ec)) {
+        if (it.depth() >= 2)
+            it.disable_recursion_pending();
+        std::string extension = narrow(text(it->path().extension()));
+        for (char& c : extension)
+            c = c >= 'A' && c <= 'Z' ? char(c + 32) : c;
+        if (extension != ".pkg")
+            continue;
+        if (auto info = pkg::info(it->path()); info && ours(*info))
+            found.push_back({it->path(), *info});
+    }
+    std::sort(found.begin(), found.end(), [](const Package& a, const Package& b) { return a.file < b.file; });
+    return found;
+}
+
+// The package a choice means: `choice` itself, or the one of that kind in the folder it names. Empty
+// when it means a dump folder (or nothing).
+fs::path package_in(const fs::path& choice, bool (pkg::Info::*kind)() const) {
+    std::error_code ec;
+    if (choice.empty())
+        return {};
+    if (fs::is_regular_file(choice, ec))
+        return pkg::is_package(choice) ? choice : fs::path();
+    if (!fs::is_directory(choice, ec) || fs::is_regular_file(choice / L"eboot.bin", ec))
+        return {};
+    for (const Package& p : packages_in(choice))
+        if ((p.info.*kind)())
+            return p.file;
+    return {};
+}
+
+// The DLC packages a choice means: one, or all in a folder.
+std::vector<Package> dlc_packages(const fs::path& choice) {
+    std::error_code ec;
+    std::vector<Package> found;
+    if (fs::is_regular_file(choice, ec)) {
+        if (auto info = pkg::info(choice))
+            found.push_back({choice, *info});
+    } else if (!choice.empty()) {
+        found = packages_in(choice);
+    }
+    std::erase_if(found, [](const Package& p) { return !p.info.addon(); });
+    return found;
+}
+
+// A package chosen as the game or its update: what is wrong with it, or empty.
+std::wstring package_problem(const fs::path& file, bool update) {
+    auto info = pkg::info(file);
+    if (!info)
+        return L"This package can't be read";
+    if (!ours(*info))
+        return L"Another game's package: " + widen(info->title_id);
+    if (info->addon())
+        return L"This is a DLC package";
+    if (update != info->update())
+        return update ? L"This is the game, not its update" : L"This is the update, not the game";
+    return info->open ? L"" : L"This package is still encrypted";
+}
+
+} // namespace
+
+Beside packages_beside(const fs::path& game) {
+    Beside beside;
+    fs::path file = package_in(game, &pkg::Info::game);
+    if (file.empty())
+        return beside;
+    std::string version;
+    std::vector<fs::path> dlc;
+    for (const Package& p : packages_in(file.parent_path())) {
+        if (p.info.update() && p.info.version > version) { // the newest update
+            version = p.info.version;
+            beside.update = p.file;
+        } else if (p.info.addon()) {
+            dlc.push_back(p.file);
+        }
+    }
+    // The folder that holds all of them.
+    if (!dlc.empty()) {
+        beside.dlc = dlc.front().parent_path();
+        for (const fs::path& p : dlc)
+            while (!inside(p, beside.dlc))
+                beside.dlc = beside.dlc.parent_path();
+    }
+    return beside;
+}
+
+fs::path unpacked_folder(const fs::path& root) {
+    return clean(root) / L"dump";
+}
+
+Check check_game(const fs::path& choice) {
+    std::error_code ec;
+    if (choice.empty())
+        return {false, L"Required: a decrypted PKG or dump"};
+    if (fs::path file = package_in(choice, &pkg::Info::game); !file.empty()) {
+        std::wstring problem = package_problem(file, false);
+        return {problem.empty(), problem.empty() ? L"Game package found" : problem};
+    }
+    if (!fs::is_directory(game_folder(choice), ec))
+        return {false, L"Not found"};
+    if (auto missing = missing_game_files(choice); !missing.empty())
+        return {false, L"Not a Deception PKG or dump: no " + missing.front()};
+    return {true, L"Deception dump found"};
+}
+
+Check check_update(const fs::path& choice) {
+    std::error_code ec;
+    if (choice.empty())
+        return {true, L"Optional: none chosen"};
+    if (fs::path file = package_in(choice, &pkg::Info::update); !file.empty()) {
+        std::wstring problem = package_problem(file, true);
+        return {problem.empty(), problem.empty() ? L"Update package found" : problem};
+    }
+    if (!fs::is_directory(game_folder(choice), ec))
+        return {false, L"Not found"};
+    if (auto missing = missing_update_files(game_folder(choice)); !missing.empty())
+        return {false, L"Not an update: no " + missing.front()};
+    return {true, L"Update found"};
+}
+
+Check check_dlc(const fs::path& choice) {
+    std::error_code ec;
+    if (choice.empty())
+        return {true, L"Optional: none chosen"};
+    if (auto packages = dlc_packages(choice); !packages.empty()) {
+        for (const Package& p : packages)
+            if (!p.info.open)
+                return {false, L"Still encrypted: " + text(p.file.filename())};
+        return {true, std::to_wstring(packages.size()) + (packages.size() == 1 ? L" DLC package found" : L" DLC packages found")};
+    }
+    if (fs::is_directory(choice, ec))
+        return {true, L"Folder found"};
+    return {false, fs::exists(choice, ec) ? L"Not a DLC package" : L"Not found"};
+}
+
+Check check_save(const fs::path& choice) {
+    std::error_code ec;
+    if (choice.empty())
+        return {false, L"Required"};
+    return {true, fs::is_directory(choice, ec) ? L"Folder found" : L"Created when you install"};
+}
+
 std::vector<std::wstring> missing_game_files(const fs::path& game) {
     std::error_code ec;
     fs::path folder = game_folder(game);
@@ -505,6 +667,8 @@ std::vector<std::wstring> missing_update_files(const fs::path& update) {
 
 fs::path update_beside(const fs::path& game) {
     std::error_code ec;
+    if (!package_in(game, &pkg::Info::game).empty())
+        return packages_beside(game).update;
     fs::path folder = game_folder(game);
     fs::path update = folder.parent_path() / (folder.filename().wstring() + L"-patch");
     return fs::is_regular_file(update / L"eboot.bin", ec) ? update : fs::path();
@@ -592,33 +756,106 @@ bool has_saves(const fs::path& save) {
     return fs::is_directory(data, ec) && !fs::is_empty(data, ec);
 }
 
+std::optional<fs::path> saves_to_move(const fs::path& root, const fs::path& save) {
+    auto old = remembered_paths(root);
+    if (!old || same_path(old->save, save) || !has_saves(old->save) || has_saves(save))
+        return std::nullopt;
+    return old->save;
+}
+
 std::wstring progress_line(double done, const std::wstring& what) {
     wchar_t number[16];
     swprintf(number, std::size(number), L"%.2f", done);
     return L"progress " + std::wstring(number) + L" " + what;
 }
 
+namespace {
+
+// Unpacks `file` to `folder` unless that is there already from the same package. The files appear
+// under their final name only once all are written. `progress`: 0 to 1.
+void unpack(const fs::path& file, const fs::path& folder, const Log& log, const std::function<void(double)>& progress) {
+    std::error_code ec;
+    auto info = pkg::info(file);
+    if (!info)
+        fail(L"This package cannot be read:\n" + text(file));
+    fs::path stamp = folder, part = folder;
+    stamp += L".from.txt";
+    part += L".part";
+    const std::string from = info->content_id + " " + info->category + " " + info->version + " " + std::to_string(fs::file_size(file, ec)) + "\n";
+    if (fs::is_directory(folder, ec) && fs::is_regular_file(stamp, ec) && read_text(stamp) == from) {
+        log(L"unpacked already: " + text(folder.filename()));
+        return;
+    }
+    log(L"Unpacking " + text(file.filename()));
+    fs::remove(stamp, ec);
+    fs::remove_all(part, ec);
+    try {
+        int shown = -1;
+        pkg::extract(file, part, [&](uint64_t done, uint64_t total) {
+            if (int percent = int(total ? done * 100 / total : 100); percent != shown) {
+                shown = percent;
+                progress(percent / 100.0);
+            }
+            return true;
+        });
+    } catch (const pkg::Error& e) {
+        fs::remove_all(part, ec);
+        fail(text(file.filename()) + L"\n\n" + widen(e.what()));
+    }
+    fs::remove_all(folder, ec);
+    fs::rename(part, folder, ec);
+    if (ec)
+        fail(L"Cannot write " + text(folder) + L": " + widen(ec.message()) + L"\nIf the game is running, close it and try again.");
+    write_text(stamp, from);
+}
+
+} // namespace
+
 fs::path install(const Options& opt, const Log& log) {
-    fs::path root = clean(opt.root), game = game_folder(opt.game), save = clean(opt.save);
-    fs::path dlc = opt.dlc.empty() ? fs::path() : clean(opt.dlc);
-    fs::path update = opt.update.empty() ? fs::path() : game_folder(opt.update);
+    fs::path root = clean(opt.root), save = clean(opt.save);
+    const fs::path game_package = package_in(opt.game, &pkg::Info::game), update_package = package_in(opt.update, &pkg::Info::update);
+    const std::vector<Package> dlc_files = dlc_packages(opt.dlc);
+    // Packages are unpacked into dump/ here and used from there, laid out as shadPS4 keeps them.
+    const fs::path unpacked = unpacked_folder(root);
+    fs::path game = game_package.empty() ? game_folder(opt.game) : unpacked / L"CUSA02859";
+    fs::path dlc = opt.dlc.empty() ? fs::path() : dlc_files.empty() ? clean(opt.dlc) : unpacked / L"CUSA02859-DLC";
+    fs::path update = opt.update.empty() ? fs::path() : update_package.empty() ? game_folder(opt.update) : unpacked / L"CUSA02859-patch";
     fs::path prepare = root / L"prepare", image = root / L"game", exe = root / kGameExe;
     auto step = [&](double done, const wchar_t* what) {
         if (opt.progress)
             opt.progress(done, what);
     };
-    step(0, L"Checking your dump");
+    step(0, L"Checking your files");
+    for (auto [file, is_update] : {std::pair(&game_package, false), std::pair(&update_package, true)})
+        if (!file->empty())
+            if (std::wstring problem = package_problem(*file, is_update); !problem.empty())
+                fail(text(*file) + L"\n\n" + problem + L".");
+    if (inside(save, unpacked))
+        fail(L"Choose a save folder outside the dump folder.");
     if (inside(save, game))
         fail(L"Choose a save folder outside the game folder. Setup never writes into the game folder.");
-    if (inside(root, game) || inside(game, root))
+    if (inside(root, game) || (inside(game, root) && !inside(game, unpacked)))
         fail(L"Keep the game folder and this folder apart (neither inside the other).");
     std::error_code dlc_ec;
-    if (!dlc.empty() && !fs::is_directory(dlc, dlc_ec))
+    if (!dlc.empty() && dlc_files.empty() && !fs::is_directory(dlc, dlc_ec))
         fail(L"The DLC folder does not exist:\n" + text(dlc) + L"\n\nChoose another one, or leave it empty.");
     if (!dlc.empty() && same_path(dlc, save / L"addcont"))
         dlc.clear(); // the save folder's addcont is always read
 
     std::error_code ec;
+    // The game is most of the work, then the update; the add-ons are small.
+    const double game_part = game_package.empty() ? 0 : 0.45, update_part = update_package.empty() ? 0 : 0.1;
+    if (!game_package.empty()) {
+        step(0, L"Unpacking the game");
+        unpack(game_package, game, log, [&](double done) { step(game_part * done, L"Unpacking the game"); });
+    }
+    if (!update_package.empty())
+        unpack(update_package, update, log, [&](double done) { step(game_part + update_part * done, L"Unpacking the update"); });
+    for (size_t i = 0; i < dlc_files.size(); ++i) {
+        const double at = game_part + update_part;
+        step(at + 0.03 * double(i) / double(dlc_files.size()), L"Unpacking the DLC");
+        unpack(dlc_files[i].file, dlc / path_of(widen(dlc_files[i].info.label)), log, [](double) {});
+    }
     std::vector<std::wstring> missing = missing_game_files(game);
     if (!missing.empty())
         fail(L"This folder isn't a decrypted Deception dump:\n" + text(game) +
@@ -628,7 +865,7 @@ fs::path install(const Options& opt, const Log& log) {
         if (!missing.empty())
             fail(L"This folder isn't a decrypted update:\n" + text(update) + L"\n\nMissing: " + join(missing) +
                  L"\n\nChoose another one, or leave it empty.");
-        if (inside(save, update) || inside(root, update) || inside(update, root))
+        if (inside(save, update) || inside(root, update) || (inside(update, root) && !inside(update, unpacked)))
             fail(L"Keep the update folder apart from this folder and the save folder.");
     }
     for (const fs::path& f : {exe, prepare / L"run.py", root / L"release.txt"})
@@ -636,7 +873,7 @@ fs::path install(const Options& opt, const Log& log) {
             fail(text(f) + L" is missing." + kIncomplete);
     std::vector<std::wstring> python = python_command(prepare);
 
-    step(0.1, L"Preparing the game from your dump");
+    step(0.6, L"Preparing the game");
     log(L"Preparing the game from " + text(game));
     fs::remove(image / L"release.txt", ec); // the image is this release's only once it is complete
     std::vector<std::wstring> command = python;
@@ -649,8 +886,16 @@ fs::path install(const Options& opt, const Log& log) {
 #else
     setenv("PYTHONIOENCODING", "utf-8", 1);
 #endif
-    if (unsigned long code = run(command, prepare, log))
-        fail(L"Preparing the game failed (exit code " + std::to_wstring(code) + L"). The log says why.");
+    std::wstring output;
+    if (unsigned long code = run(command, prepare, log, &output)) {
+        // With its last lines, which say why.
+        output.erase(output.find_last_not_of(L"\r\n") + 1);
+        size_t at = output.size();
+        for (int lines = 0; lines < 3 && at != std::wstring::npos && at; ++lines)
+            at = output.rfind(L'\n', at - 1);
+        fail(L"Preparing the game failed (exit code " + std::to_wstring(code) + L").\n\n" +
+             (at == std::wstring::npos ? output : output.substr(at ? at + 1 : 0)));
+    }
 
     // On a CPU without some instruction sets the game uses, the sites that use them are rewritten
     // (run.py's play does this at every start; here once).
@@ -725,7 +970,7 @@ void create_shortcut(const fs::path& target, const fs::path& lnk) {
         link->SetPath(target.c_str());
         link->SetWorkingDirectory(target.parent_path().c_str());
         link->SetIconLocation(target.c_str(), 0);
-        link->SetDescription(L"Deception");
+        link->SetDescription(L"Deception IV: The Nightmare Princess");
         hr = link->QueryInterface(IID_PPV_ARGS(&file));
     }
     if (SUCCEEDED(hr))
@@ -761,7 +1006,7 @@ void create_shortcut(const fs::path& target, const fs::path& lnk) {
     fs::path folder = target.parent_path();
     std::string entry = "[Desktop Entry]\n"
                         "Type=Application\n"
-                        "Name=Deception\n"
+                        "Name=Deception IV: The Nightmare Princess\n"
                         "Exec=" + desktop_quote(target.native()) + "\n"
                         "Path=" + folder.native() + "\n"
                         "Terminal=false\n"

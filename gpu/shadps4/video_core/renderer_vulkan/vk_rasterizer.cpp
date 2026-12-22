@@ -1015,6 +1015,7 @@ void Rasterizer::DrawRecord(const GraphicsPipeline* pipeline, const PreparedDraw
         runtime.FlushBarriers();
     }
 
+    ScalePushData();
     pipeline->BindResources(set_writes, push_data);
     UpdateDynamicState(pipeline, is_indexed);
     MarkPass(pipeline, state);
@@ -1142,6 +1143,7 @@ void Rasterizer::DrawIndirectRecord(const GraphicsPipeline* pipeline, bool is_in
         runtime.FlushBarriers();
     }
 
+    ScalePushData();
     pipeline->BindResources(set_writes, push_data);
     UpdateDynamicState(pipeline, is_indexed);
     MarkPass(pipeline, state);
@@ -2577,6 +2579,7 @@ RenderState Rasterizer::BeginRendering(const GraphicsPipeline* pipeline) {
         if (usable) {
             ++begin_memo_hits;
             attachment_feedback_loop = false;
+            pass_lines = begin_memo.lines;
             return begin_memo.state;
         }
         ++begin_memo_misses;
@@ -2591,10 +2594,65 @@ RenderState Rasterizer::BeginRendering(const GraphicsPipeline* pipeline) {
             clears |= state.color_attachments[i].is_clear != 0;
         }
         if (!clears) {
-            begin_memo = {true, MakeBeginSignature(pipeline), state};
+            begin_memo = {true, MakeBeginSignature(pipeline), state, pass_lines};
         }
     }
     return state;
+}
+
+// deception: internal resolution (key internal_resolution): a pass whose targets are all 1920x1080
+// draws into larger backings of them (Runtime::SetBackingLines), with its viewport and scissor
+// scaled to match. Other passes keep the game's sizes.
+void Rasterizer::ScaleTargets(const GraphicsPipeline* pipeline, u32 num_colors) {
+    const auto& key = pipeline->GetGraphicsKey();
+    std::array<VideoCore::Image*, AmdGpu::NUM_COLOR_BUFFERS + 1> targets{};
+    u32 count{};
+    u32 lines = u32(DeceptionSettings::InternalLines());
+    const auto add = [&](VideoCore::ImageId image_id, bool single_sampled) {
+        texture_cache.UpdateImage(image_id);
+        auto* const image = &texture_cache.GetImage(image_id);
+        targets[count++] = image;
+        if (!single_sampled || !image->IsScalable()) {
+            lines = VideoCore::Image::GuestLines;
+        }
+    };
+    for (u32 cb = 0; cb < num_colors; ++cb) {
+        auto& [image_id, desc] = cb_descs[cb];
+        if (!image_id) {
+            continue;
+        }
+        if (texture_cache.GetImage(image_id).binding.needs_rebind) {
+            last_targets[cb].generation = ~0ULL; // FindImage may rewrite the description
+            image_id = bound_images.emplace_back(texture_cache.FindImage(desc));
+        }
+        add(image_id, key.color_samples[cb] <= 1);
+    }
+    if (db_desc.first) {
+        add(db_desc.first, true);
+    }
+    // A target this draw also samples is already in its descriptors: it stays as it is.
+    for (u32 i = 0; i < count; ++i) {
+        if (targets[i]->binding.is_bound) {
+            lines = targets[i]->backing->lines;
+        }
+    }
+    for (u32 i = 0; i < count; ++i) {
+        if (!targets[i]->binding.is_bound) {
+            runtime.SetBackingLines(targets[i], lines);
+        }
+    }
+    pass_lines = count ? lines : VideoCore::Image::GuestLines;
+}
+
+// deception: the shaders that place vertices in window coordinates or read the pixel position
+// work in the game's 1920x1080 pixels.
+void Rasterizer::ScalePushData() {
+    const float scale = float(pass_lines) / float(VideoCore::Image::GuestLines);
+    push_data.xoffset *= scale;
+    push_data.yoffset *= scale;
+    push_data.xscale *= scale;
+    push_data.yscale *= scale;
+    push_data.pixel_scale = 1.0f / scale;
 }
 
 RenderState Rasterizer::BeginRenderingFull(const GraphicsPipeline* pipeline) {
@@ -2609,6 +2667,7 @@ RenderState Rasterizer::BeginRenderingFull(const GraphicsPipeline* pipeline) {
     state.height = instance.GetMaxFramebufferHeight();
     state.num_layers = std::numeric_limits<u16>::max();
     state.num_color_attachments = std::bit_width(key.mrt_mask);
+    ScaleTargets(pipeline, state.num_color_attachments);
     for (auto cb = 0u; cb < state.num_color_attachments; ++cb) {
         auto& [image_id, desc] = cb_descs[cb];
         if (!image_id) {
@@ -2652,8 +2711,8 @@ RenderState Rasterizer::BeginRenderingFull(const GraphicsPipeline* pipeline) {
                                              desc.view_info.range);
         }
 
-        state.width = std::min<u32>(state.width, std::max(image->info.size.width >> mip, 1u));
-        state.height = std::min<u32>(state.height, std::max(image->info.size.height >> mip, 1u));
+        state.width = std::min<u32>(state.width, std::max(image->HostSize(image->info.size.width) >> mip, 1u));
+        state.height = std::min<u32>(state.height, std::max(image->HostSize(image->info.size.height) >> mip, 1u));
         state.num_layers = std::min<u32>(state.num_layers, image_view.info.range.extent.layers);
 
         const auto clear_value =
@@ -2714,8 +2773,8 @@ RenderState Rasterizer::BeginRenderingFull(const GraphicsPipeline* pipeline) {
                                              vk::AccessFlagBits2::eDepthStencilAttachmentRead,
                                          desc.view_info.range);
 
-        state.width = std::min<u32>(state.width, image.info.size.width);
-        state.height = std::min<u32>(state.height, image.info.size.height);
+        state.width = std::min<u32>(state.width, image.HostSize(image.info.size.width));
+        state.height = std::min<u32>(state.height, image.HostSize(image.info.size.height));
         state.num_layers = std::min<u32>(state.num_layers, image_view.info.range.extent.layers);
 
         auto& attachment = state.depth_stencil_attachment;
@@ -3077,6 +3136,13 @@ void Rasterizer::UpdateViewportScissorState() const {
             viewport.y = yoffset - yscale;
             viewport.width = xscale * 2.0f;
             viewport.height = yscale * 2.0f;
+            if (pass_lines != VideoCore::Image::GuestLines) { // deception: ScaleTargets
+                const float scale = float(pass_lines) / float(VideoCore::Image::GuestLines);
+                viewport.x *= scale;
+                viewport.y *= scale;
+                viewport.width *= scale;
+                viewport.height *= scale;
+            }
         }
 
         viewports.push_back(viewport);
@@ -3092,10 +3158,21 @@ void Rasterizer::UpdateViewportScissorState() const {
             vp_scsr.bottom_right_y = std::min(AmdGpu::Scissor::Clamp(vp_scsr.bottom_right_y),
                                               regs.viewport_scissors[i].bottom_right_y);
         }
-        scissors.push_back({
+        vk::Rect2D scissor{
             .offset = {vp_scsr.top_left_x, vp_scsr.top_left_y},
             .extent = {vp_scsr.GetWidth(), vp_scsr.GetHeight()},
-        });
+        };
+        if (pass_lines != VideoCore::Image::GuestLines) { // deception: ScaleTargets
+            const auto host = [&](s64 guest) {
+                return s32(guest * pass_lines / VideoCore::Image::GuestLines);
+            };
+            const s64 right = s64(scissor.offset.x) + scissor.extent.width;
+            const s64 bottom = s64(scissor.offset.y) + scissor.extent.height;
+            scissor.offset = vk::Offset2D{host(scissor.offset.x), host(scissor.offset.y)};
+            scissor.extent = vk::Extent2D{u32(host(right) - scissor.offset.x),
+                                          u32(host(bottom) - scissor.offset.y)};
+        }
+        scissors.push_back(scissor);
     }
 
     if (viewports.empty()) {

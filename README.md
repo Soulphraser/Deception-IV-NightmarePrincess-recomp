@@ -16,15 +16,17 @@ This requires you to provide a decrypted dump of your own copy of the game. Only
 
 ## Features
 
-- **Any window size:** windowed, borderless or fullscreen, at 720p, 900p, 1080p, 1440p, 4K and more. The game renders at its native 1080p and is scaled to the window, with AMD FSR 1 RCAS sharpening.
-- **Update and DLC support** from your own dumps.
-- **Built in skip intro:** (optionally) fast forwards to the title menu (NEW GAME / CONTINUE) in about 6 s: the logos, the autosave notice and "Press ANY button" are sped up / skipped.
+- **Any window size:** windowed, borderless or fullscreen, at 720p, 900p, 1080p, 1440p, 4K and more. The picture is scaled to the window, with AMD FSR 1 RCAS sharpening.
+- **Internal resolution:** draw the game itself at 1080p (as on PS4), 1440p or 4K, changed while you play.
+- **PKG or folder:** the setup takes a decrypted PKG as it is, no extracting needed, or an extracted folder.
+- **Update and DLC support** from your own dumps, as PKGs or folders.
+- **Built in skip intro:** (optionally) goes straight to the title screen ("Press ANY button"), without the logos and the autosave notice.
 - **Settings in the game:** SETTINGS on the title menu, **Esc**, or hold **Select** (View, Back, Share) for 1.5
   seconds: display, picture, audio, controls and extras, in tabs. Works with the mouse too.
 - **Your controller's buttons on screen:** Xbox, Steam Deck, Nintendo Switch or PlayStation symbols, following the controller in use.
 - **Keyboard and any gamepad.** DualShock 4 and DualSense work as they are, Xbox-style pads by
   button position.
-- **Easy setup:** point the installer at your dump, and it can add a desktop shortcut (on Linux, an application menu entry).
+- **Easy setup:** the same setup window on Windows and Linux. Choose your game and press Install; it can add a desktop shortcut (on Linux, an application menu entry).
 - **Portable:** saves, settings and shader caches stay in the game's folder (nothing in `%APPDATA%`).
 
 ## Why not just use shadPS4?
@@ -32,14 +34,14 @@ This requires you to provide a decrypted dump of your own copy of the game. Only
 shadPS4 is a general PS4 emulator, and this project builds on its video core. It is made for this one game, so it can do things a general emulator does not:
 
 - **Sound and music.** The game's sound engine (KOEI TECMO's KTSL2 mixer and its streamed ATRAC9 music) is implemented in full, so sound effects and music play.
-- **Intro skip.** A start lands on the title menu in about 6 s, past the logos, the autosave notice and "Press ANY button".
-- **One-step setup.** Point the setup at your dump (and optionally its update and DLC): it prepares the game, adds a shortcut or menu entry, and that's it. No emulator settings or game list to manage.
+- **Intro skip.** A start goes straight to the title screen, without the logos and the autosave notice.
+- **One-step setup.** Point the setup at your PKG or dump (and optionally its update and DLC): it prepares the game, adds a shortcut or menu entry, and that's it. No emulator settings or game list to manage.
 - **Portable.** Saves, settings, logs and shader caches stay in the game's folders; nothing goes to `%APPDATA%`.
 - **In-game settings** (Esc, or hold Select or Start; keyboard, controller or mouse): window, picture, volume, controls and more, changed while you play, on a page styled like the game's own menus.
-- **Only options that work for this game.** No frame rate unlock that would speed the game up, no 4K or HDR switches it cannot use.
+- **Only options that work for this game.** No frame rate unlock that would speed the game up, no HDR switch it cannot use.
 - **Help when it breaks.** A crash keeps its log and says where it is; a freeze writes what every thread was doing.
 
-What it does not change: the game still runs at its native 30 FPS (see [Frame rate](#frame-rate)) and renders at 1080p in 16:9, as it does on PS4 and on shadPS4.
+What it does not change: the game still runs at its native 30 FPS (see [Frame rate](#frame-rate)) and in 16:9, as it does on PS4 and on shadPS4.
 
 ## Requirements
 
@@ -48,23 +50,26 @@ What it does not change: the game still runs at its native 30 FPS (see [Frame ra
   newer, Arch) and Python 3.10 or newer (`python3`) for the setup.
 - A CPU with AVX.
 - A GPU with Vulkan 1.3 and a current driver (on Linux, Mesa or the NVIDIA driver).
-- A decrypted dump of your own copy of the game: the folder with `eboot.bin`, `sce_module`,
-  `sce_sys` and `FILE_PS4`. Its update (patch) dump is optional but recommended.
+- A decrypted dump of your own copy of the game, either way:
+  - a **decrypted PKG** (the setup unpacks it, about 3 GB beside the game; a PKG straight from the PlayStation Store is still encrypted and cannot be opened), or
+  - an **extracted folder** with `eboot.bin`, `sce_module`, `sce_sys` and `FILE_PS4`.
+
+  Its update (patch) is optional but recommended.
 
 ## Install and play
 
 1. [Download the latest release here](https://github.com/Soulphraser/Deception-IV-NightmarePrincess-recomp/releases/latest)
 2. Unzip the release anywhere, for example `C:\Games\Deception`.
 3. Run `deception-setup.exe`.
-4. Choose your **game folder** (the dump), optionally an **update folder** (found by itself when it sits next to the game as `<game>-patch`, as shadPS4 keeps it) and a **DLC folder**, and a **save folder** (by default `save` inside the release folder). Each row says whether the folder is usable, and **Install** turns on once the game folder holds your dump. Press it: setup prepares the game from your dump in a few seconds and offers a desktop shortcut. Your dumps are only read, never changed.
+4. Choose your **game**: press **PKG...** for a decrypted PKG or **Folder...** for an extracted dump, or drop either on the window. The **update** and **DLC** are optional and work the same way; those next to the game are found by themselves (PKGs beside the game's PKG, or `<game>-patch` as shadPS4 keeps it). The **save folder** is `save` inside the release folder unless you change it. Each row says whether your choice is usable, and **Install** turns on once the game is. Press it: setup prepares the game (a few seconds from a folder, a little longer from a PKG) and offers a desktop shortcut. Your PKGs and dumps are only read, never changed.
 5. Press **Play Game**. Later, start `deception.exe` or the shortcut.
 
-Run `deception-setup.exe` again any time to change folders; it offers to copy your saves when the save folder moves. Untick **Skip the intro** there (or set `skip_intro=0` in `settings.ini`) to see the logos and the title screen again.
+Run `deception-setup.exe` again any time to change folders; it offers to copy your saves when the save folder moves. Untick **Skip the intro** there (or set `skip_intro=0` in `settings.ini`) to see the logos again.
 
 The setup also works from the command line:
 
 ```
-deception-setup.exe --game <dump> [--update <folder>|--no-update] [--dlc <folder>|--no-dlc]
+deception-setup.exe --game <PKG or folder> [--update <PKG or folder>|--no-update] [--dlc <PKG or folder>|--no-dlc]
                     [--save <folder>] [--skip-intro|--play-intro] [--shortcut desktop]
 ```
 
@@ -75,9 +80,9 @@ This port works with [RecompLauncher](https://recomplauncher.com), which install
 ### On Linux
 
 1. Extract the release anywhere you can write: `tar -xzf deception-pc-<version>-linux-x64.tar.gz -C ~/Games`
-2. Run `deception-setup`: from a file manager it asks with dialogs, in a terminal it asks there. It also
-   takes the same arguments as on Windows (`--game <dump> [--update <folder>] [--save <folder>] [--dlc <folder>]`).
-3. Start the game from the menu entry it adds, or run `./deception`.
+2. Run `deception-setup`: it opens the same window as on Windows (`--terminal` asks in the terminal instead, as it does without a display). It also
+   takes the same arguments as on Windows.
+3. Start the game from the menu entry it adds (**Deception IV: The Nightmare Princess**), or run `./deception`.
 
 On a Steam Deck, do this in Desktop Mode; _Add a Non-Steam Game_ in Steam then lists the menu entry.
 
@@ -87,7 +92,7 @@ Unzip the new release over the old folder and run the setup once more (the game 
 
 ### DLC
 
-A DLC dump is a folder per add-on, named after its label (the end of its content ID), each with its `sce_sys` and `dlc` folders. shadPS4's `dlc/CUSA02859` folder works as it is:
+As PKGs, keep them in one folder and choose that folder (or the PKGs beside the game's are found by themselves). An extracted DLC dump is a folder per add-on, named after its label (the end of its content ID), each with its `sce_sys` and `dlc` folders. shadPS4's `dlc/CUSA02859` folder works as it is:
 
 ```
 <folder containing your DLCs>/
@@ -120,7 +125,8 @@ All three console versions write the same save files, so your progress carries o
   screen is not 16:9;
 - VSync, and tearing with VSync off (the least input delay);
 - sharpening (AMD FSR 1 RCAS, on by default), applied at once; **F9** also switches it over the game, to compare;
-- upscaling: bilinear (default) or AMD FSR 1 EASU, for screens above 1080p, applied at once;
+- internal resolution: 1080p (the game's own, default), 1440p or 4K, applied at once. Higher is sharper with fewer jagged edges, on a 1080p screen too, and needs a stronger graphics card;
+- upscaling: bilinear (default) or AMD FSR 1 EASU, for screens bigger than the internal resolution, applied at once;
 - anti-aliasing: off (default), FXAA or SMAA, applied at once; **F8** goes through them over the game, to compare;
 - anisotropic filtering: the game's own (default), 2x, 4x, 8x or 16x, applied at the next start;
 - FPS counter in the top-left corner; **F3** also switches it;

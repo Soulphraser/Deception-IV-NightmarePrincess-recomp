@@ -147,7 +147,7 @@ std::atomic<bool> manual_open{false};
 std::string manual_url;
 int trophy_focus = 0; ///< imgui_mutex held
 enum DisplayRow : int {
-    RowMode, RowResolution, RowMonitor, RowVsync, RowUpscale, RowAntiAliasing, RowAnisotropy, RowFps,
+    RowMode, RowResolution, RowMonitor, RowVsync, RowInternal, RowUpscale, RowAntiAliasing, RowAnisotropy, RowFps,
     RowSharpen, RowBrightness, RowContrast, RowSaturation, RowPictureReset,
     RowVolume, RowMute, RowSpeakers, RowTrophySound,
     RowIcons, RowDeadzone, RowVibration,
@@ -160,7 +160,7 @@ struct DisplayTab {
     std::vector<int> rows;
 };
 const std::array<DisplayTab, 5> DisplayTabs{{
-    {"Display", {RowMode, RowResolution, RowMonitor, RowVsync, RowUpscale, RowAntiAliasing, RowAnisotropy, RowFps}},
+    {"Display", {RowMode, RowResolution, RowMonitor, RowVsync, RowInternal, RowUpscale, RowAntiAliasing, RowAnisotropy, RowFps}},
     {"Picture", {RowBrightness, RowContrast, RowSaturation, RowSharpen, RowPictureReset}},
     {"Audio", {RowVolume, RowMute, RowSpeakers, RowTrophySound}},
     {"Controls", {RowIcons, RowDeadzone, RowVibration}},
@@ -453,6 +453,15 @@ void ChangeDisplayRow(int row, int delta) {
     case RowUpscale:
         s.upscaling = (s.upscaling + delta + DeceptionSettings::UpscalingCount) % DeceptionSettings::UpscalingCount;
         break;
+    case RowInternal: { // 1080p, 1440p, 4K; the renderer switches at the next pass
+        constexpr int n = DeceptionSettings::InternalResolutionCount;
+        int at = 0;
+        for (int i = 0; i < n; ++i) {
+            if (DeceptionSettings::InternalResolutions[i] == s.internal_resolution) at = i;
+        }
+        s.internal_resolution = DeceptionSettings::InternalResolutions[(at + delta + n) % n];
+        break;
+    }
     case RowAntiAliasing:
         s.anti_aliasing =
             (s.anti_aliasing + delta + DeceptionSettings::AntiAliasingCount) % DeceptionSettings::AntiAliasingCount;
@@ -579,10 +588,19 @@ DisplayRowText DisplayRowAt(int row) {
     case RowScreenshot:
         return {"Take a screenshot", "F12",
                 "Saves the game's picture to the screenshots folder beside your saves. F12 does it at any time.", false};
+    case RowInternal: {
+        int at = 0;
+        for (int i = 0; i < DeceptionSettings::InternalResolutionCount; ++i) {
+            if (DeceptionSettings::InternalResolutions[i] == s.internal_resolution) at = i;
+        }
+        return {"Internal resolution", std::string(DeceptionSettings::InternalResolutionNames[at]),
+                "The size the game itself is drawn at. Higher is sharper with fewer jagged edges, even on a 1080p "
+                "screen, and needs a stronger graphics card: 4K draws four times the pixels. Applies at once."};
+    }
     case RowUpscale:
         return {"Upscaling", s.upscaling == DeceptionSettings::UpscaleFsr1 ? "AMD FSR 1" : "Bilinear",
-                "How the game's 1080p picture is enlarged to a bigger window or screen. AMD FSR 1 keeps edges "
-                "clean and sharp instead of soft. Only changes anything above 1080p. Applies at once."};
+                "How the game's picture is enlarged to a window or screen bigger than its internal resolution. AMD FSR 1 keeps edges "
+                "clean and sharp instead of soft. Applies at once."};
     case RowAntiAliasing:
         return {"Anti-aliasing",
                 std::string(DeceptionSettings::AntiAliasingNames[std::clamp(s.anti_aliasing.load(), 0,
@@ -1734,6 +1752,119 @@ bool HandleChoiceEvent(const SDL_Event& event) {
     return true;
 }
 
+// A saved screenshot: a flash of the screen and a camera's click as it is taken, then a card in the
+// lower right corner with the picture, small, and its file name.
+constexpr s64 kShotCardMs = 3500, kShotFlashMs = 280, kShotFadeMs = 250;
+std::mutex shot_mutex;
+DeceptionPng::Image shot_picture;         // waits to become shot_texture
+std::string shot_name;
+ImTextureData* shot_texture = nullptr;    // imgui_mutex held
+std::atomic<s64> shot_flash{0}, shot_since{0};
+
+bool ScreenshotCardActive() {
+    const s64 now = NowMs();
+    return now - shot_flash < kShotFlashMs || now - shot_since < kShotCardMs + kShotFadeMs || shot_texture;
+}
+
+// Two short bursts of filtered noise, a shutter opening and closing; made here, as the trophy chime.
+void PlayShutter() {
+    static SDL_AudioStream* stream = nullptr;
+    constexpr int rate = 48000;
+    if (!stream) {
+        if (!SDL_WasInit(SDL_INIT_AUDIO) && !SDL_InitSubSystem(SDL_INIT_AUDIO)) return;
+        const SDL_AudioSpec spec{SDL_AUDIO_F32, 1, rate};
+        stream = SDL_OpenAudioDeviceStream(SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK, &spec, nullptr, nullptr);
+        if (!stream) return;
+        SDL_ResumeAudioStreamDevice(stream);
+    }
+    std::vector<float> pcm(rate / 6, 0.0f);
+    u32 seed = 0x2545f491;
+    float low = 0.0f;
+    for (size_t i = 0; i < pcm.size(); ++i) {
+        seed ^= seed << 13, seed ^= seed >> 17, seed ^= seed << 5;
+        const float t = float(i) / rate, noise = float(s32(seed)) / 2147483648.0f;
+        low += (noise - low) * 0.45f;
+        const float open = std::exp(-t * 260.0f), close = t < 0.07f ? 0.0f : 0.8f * std::exp(-(t - 0.07f) * 170.0f);
+        pcm[i] = 0.30f * low * (open + close);
+    }
+    SDL_ClearAudioStream(stream);
+    SDL_SetAudioStreamGain(stream, deception_gpu_audio_gain()); // the player's volume
+    SDL_PutAudioStreamData(stream, pcm.data(), int(pcm.size() * sizeof(float)));
+}
+
+// imgui_mutex held, before NewFrame: a new picture becomes the texture; one no longer shown is retired.
+void UpdateScreenshotTexture() {
+    DeceptionPng::Image picture;
+    {
+        std::scoped_lock lock{shot_mutex};
+        picture = std::exchange(shot_picture, {});
+    }
+    if (shot_texture && (!picture.rgba.empty() || NowMs() - shot_since >= kShotCardMs + kShotFadeMs)) {
+        shot_texture->WantDestroyNextFrame = true;
+        choice_retired.push_back(shot_texture);
+        choice_retiring = true;
+        shot_texture = nullptr;
+    }
+    if (picture.rgba.empty()) return;
+    shot_texture = IM_NEW(ImTextureData)();
+    shot_texture->Create(ImTextureFormat_RGBA32, picture.width, picture.height);
+    std::memcpy(shot_texture->GetPixels(), picture.rgba.data(), picture.rgba.size());
+    ImGui::RegisterUserTexture(shot_texture);
+}
+
+void ScreenshotCard() {
+    static s64 clicked = 0;
+    if (const s64 flash = shot_flash; flash != clicked) {
+        clicked = flash;
+        PlayShutter();
+    }
+    const s64 now = NowMs(), age = now - shot_since;
+    const ImGuiViewport* viewport = ImGui::GetMainViewport();
+    ImGui::SetNextWindowPos(viewport->Pos, ImGuiCond_Always);
+    ImGui::SetNextWindowSize(viewport->Size, ImGuiCond_Always);
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize, 0.0f);
+    ImGui::Begin("##screenshot_card", nullptr,
+                 ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoBackground | ImGuiWindowFlags_NoInputs |
+                     ImGuiWindowFlags_NoNav | ImGuiWindowFlags_NoFocusOnAppearing);
+    ImDrawList* dl = ImGui::GetWindowDrawList();
+    const ImVec2 o = viewport->Pos, size = viewport->Size;
+    if (const s64 flash = now - shot_flash; flash < kShotFlashMs) {
+        const float left = 1.0f - float(flash) / float(kShotFlashMs);
+        dl->AddRectFilled(o, ImVec2(o.x + size.x, o.y + size.y), IM_COL32(255, 255, 255, int(110.0f * left * left)));
+    }
+    if (shot_texture && age < kShotCardMs + kShotFadeMs) {
+        const float shown = std::clamp(std::min(float(age) / float(kShotFadeMs), float(kShotCardMs + kShotFadeMs - age) / float(kShotFadeMs)), 0.0f, 1.0f);
+        const int alpha = int(255.0f * shown);
+        auto ink = [&](ImU32 c) { return (c & ~IM_COL32_A_MASK) | (ImU32(((c >> IM_COL32_A_SHIFT) & 0xff) * u32(alpha) / 255) << IM_COL32_A_SHIFT); };
+        const float px = size.y / 1080.0f, margin = 28.0f * px, pad = 16.0f * px;
+        const float pw = 256.0f * px, ph = pw * float(shot_texture->Height) / float(shot_texture->Width);
+        const float head = 32.0f * px, small = 23.0f * px;
+        std::string name;
+        {
+            std::scoped_lock lock{shot_mutex};
+            name = shot_name;
+        }
+        const char* title = "Screenshot saved";
+        const char* where = "in the screenshots folder of your saves";
+        const float text_w = std::max({TextWidth(text_font, head, title), TextWidth(text_font, small, name.c_str()), TextWidth(text_font, small, where)});
+        const float w = pad + pw + 22.0f * px + text_w + 26.0f * px, h = ph + 2 * pad;
+        // It slides in from the right.
+        const float slide = (1.0f - shown) * 40.0f * px;
+        const ImVec2 b(o.x + size.x - margin + slide, o.y + size.y - margin), a(b.x - w, b.y - h);
+        dl->AddRectFilled(a, b, ink(IM_COL32(0x01, 0x00, 0x00, 0xf6)));
+        dl->AddRect(a, b, ink(PageInk::GoldHi), 0.0f, 0, std::max(1.0f, 2.0f * px));
+        dl->AddRect(ImVec2(a.x + 5 * px, a.y + 5 * px), ImVec2(b.x - 5 * px, b.y - 5 * px), ink(PageInk::GoldDim), 0.0f, 0, px);
+        const ImVec2 p(a.x + pad, a.y + pad);
+        dl->AddImage(shot_texture->GetTexRef(), p, ImVec2(p.x + pw, p.y + ph), ImVec2(0, 0), ImVec2(1, 1), IM_COL32(255, 255, 255, alpha));
+        const float tx = p.x + pw + 22.0f * px, ty = a.y + (h - head - 2 * small - 20.0f * px) * 0.5f;
+        PageText(dl, text_font, head, ImVec2(tx, ty), title, ink(PageInk::Title));
+        PageText(dl, text_font, small, ImVec2(tx, ty + head + 10.0f * px), name.c_str(), ink(PageInk::Text));
+        PageText(dl, text_font, small, ImVec2(tx, ty + head + small + 20.0f * px), where, ink(PageInk::Help));
+    }
+    ImGui::End();
+    ImGui::PopStyleVar();
+}
+
 void DrawWindows() {
     SettleResolution(false);
     Splash();
@@ -1771,6 +1902,9 @@ void DrawWindows() {
         DisplaySettingsBox();
     } else if (exit_open && !choice_active) {
         ExitPromptBox();
+    }
+    if (ScreenshotCardActive()) {
+        ScreenshotCard();
     }
 }
 
@@ -1919,6 +2053,17 @@ void OpenExitPrompt() {
     }
 }
 
+void FlashScreenshot() {
+    shot_flash = NowMs();
+}
+
+void ShowScreenshot(DeceptionPng::Image picture, const std::string& name) {
+    std::scoped_lock lock{shot_mutex};
+    shot_picture = std::move(picture);
+    shot_name = name;
+    shot_since = NowMs();
+}
+
 void ShowNotice(const std::string& text, int milliseconds) {
     {
         std::scoped_lock lock{notice_mutex};
@@ -1989,7 +2134,7 @@ bool TrophyCardActive() {
 bool Visible() {
     const int splash = splash_state;
     return initialized && (splash == SplashShown || splash == SplashFading || loading ||background_total || PrefetchActive() || CompileNoteActive() ||
-                           text_entry_active || choice_active || choice_retiring || NoticeActive() || display_open ||
+                           text_entry_active || choice_active || choice_retiring || NoticeActive() || ScreenshotCardActive() || display_open ||
                            exit_open || trophies_open || manual_open || TrophyCardActive() ||
                            DeceptionSettings::Get().fps_counter.load(std::memory_order_relaxed));
 }
@@ -2095,6 +2240,7 @@ void Render(vk::CommandBuffer cmdbuf, vk::ImageView view, vk::Extent2D extent) {
     }
 
     UpdateSplashTexture();
+    UpdateScreenshotTexture();
     UpdateChoiceTextures();
     ImGui_ImplVulkan_NewFrame();
     ImGui::NewFrame();

@@ -104,6 +104,12 @@ inline std::pair<int, int> NearestHeight(const std::vector<std::pair<int, int>>&
 enum Upscaling : int { UpscaleBilinear, UpscaleFsr1, UpscalingCount };
 inline constexpr std::string_view UpscalingKeys[UpscalingCount] = {"bilinear", "fsr1"};
 
+/// The size the game's 1920x1080 scene and interface are drawn at (key internal_resolution,
+/// DECEPTION_INTERNAL_RESOLUTION), in lines; the shadow maps and blurs keep the game's sizes.
+inline constexpr int InternalResolutions[] = {1080, 1440, 2160};
+inline constexpr int InternalResolutionCount = 3;
+inline constexpr std::string_view InternalResolutionNames[InternalResolutionCount] = {"1080p (game's)", "1440p", "4K"};
+
 /// Post-process anti-aliasing of the game's picture before it is scaled (key anti_aliasing,
 /// DECEPTION_ANTI_ALIASING): none (the default), FXAA 3.11 quality or SMAA 1x (high preset).
 enum AntiAliasing : int { AntiAliasingOff, AntiAliasingFxaa, AntiAliasingSmaa, AntiAliasingCount };
@@ -150,8 +156,7 @@ struct Values {
     int desktop_width = 0, desktop_height = 0;
     /// What the fullscreen modes show now (PickFullscreen's picture), set by the window thread.
     std::atomic<int> fullscreen_width{0}, fullscreen_height{0};
-    /// Hurry through the start-up logos and confirm the autosave notice (src/runtime_intro.c);
-    /// read once, before the game starts. On by default.
+    /// Start at "Press ANY button", without the logos and the autosave notice (src/runtime_game.c).
     bool skip_intro = true;
     /// Speaker layout of the game's audio (AudioChannels), read when the game opens its ports.
     std::atomic<int> audio_channels{AudioChannelsAuto};
@@ -179,6 +184,8 @@ struct Values {
     std::atomic<bool> save_backups{true};
     /// Upscaling (key upscaling): read by the presenter at each frame.
     std::atomic<int> upscaling{UpscaleBilinear};
+    /// One of InternalResolutions (key internal_resolution): read by the renderer at each pass.
+    std::atomic<int> internal_resolution{1080};
     /// AntiAliasing (key anti_aliasing): read by the presenter at each frame.
     std::atomic<int> anti_aliasing{AntiAliasingOff};
     /// Anisotropic filtering (key anisotropic_filtering): 0 the game's, else 2-16. Samplers are made
@@ -200,12 +207,17 @@ struct Values {
 
 Values& Get();
 
+/// Lines the game's full-size passes draw with, for the renderer.
+inline int InternalLines() {
+    return Get().internal_resolution.load(std::memory_order_relaxed);
+}
+
 /// Reads the file, then the environment overrides. Called once at start. When the save folder has
 /// no settings.ini yet (Path()), the default file is copied there so it always holds one.
 void Load();
 
 /// Writes the display keys (display_mode, monitor, aspect_ratio, window, vsync, tearing,
-/// sharpening, upscaling, anti_aliasing, anisotropic_filtering, hdr) into Path() in place: their lines are replaced, missing ones
+/// sharpening, upscaling, internal_resolution, anti_aliasing, anisotropic_filtering, hdr) into Path() in place: their lines are replaced, missing ones
 /// appended, the rest kept (from the default file until Path() exists).
 void SaveDisplay();
 

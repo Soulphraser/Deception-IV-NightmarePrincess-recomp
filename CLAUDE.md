@@ -39,13 +39,16 @@ to it (or pass `--game DIR` to `run.py`), and `DECEPTION_UPDATE_DIR` to its upda
 - DLC: 19 add-ons (`DLC000...` folders, each with `dlc/*.dat` and sce_sys); sceAppContent reports
   them installed and mounts each as /addcont<n> (src/runtime_content.c).
 - The game is held at its native 30 FPS: its logic steps once per flip, so a 60 FPS mode runs it at
-  double speed. It renders 1920x1080 only (no Pro mode) and 16:9 only: the window takes 16:9 sizes.
+  double speed. The game renders 1920x1080 only (no Pro mode) and 16:9 only: the window takes 16:9 sizes.
 - Shader caches live in `shaders/` (repo, or next to the release exe); write nothing under
   %APPDATA%/%LOCALAPPDATA% or the XDG folders.
 - `DECEPTION_POKE=<offset>=<hex>,...` patches the image at start for experiments (offsets as in
   `llvm-objdump -d out/game/eboot.elf`).
 - Scripted test runs: use a copy of the save folder (`run.py --user <copy>`): stray presses on the
   title menu can start NEW GAME over the user's save.
-- `skip_intro=1` (settings.ini, default): src/runtime_intro.c runs the vblank fast and taps Cross
-  through the logos and the autosave notice, then one Cross on "Press ANY button", keyed on the
-  archive entries the game reads; a start lands on the title menu (NEW GAME / CONTINUE).
+- `skip_intro=1` (settings.ini, default): `skip_intro` in src/runtime_game.c patches the first mode
+  the game asks for, so a start goes straight to "Press ANY button"; nothing is pressed or sped up.
+- `internal_resolution` (1080, 1440, 2160) scales 1920x1080 passes on the host only
+  (`Rasterizer::ScaleTargets`); anything that reads or copies such an image must go through
+  `Runtime::SetBackingLines`/`Image::HostSize`.
+- The setup takes PKGs or folders (setup/pkg.cpp); the folder way must keep working.

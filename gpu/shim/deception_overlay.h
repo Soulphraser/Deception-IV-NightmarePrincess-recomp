@@ -59,6 +59,11 @@ void QueueTrophyCard(int id, const std::string& title, const std::string& detail
 /// A new game frame was presented (vk_presenter.cpp): counted for the FPS counter.
 void NoteGameFrame();
 
+/// Any thread: a screenshot was asked for (the screen flashes), and saved as `name`: a card with the
+/// picture, small, in the lower right corner.
+void FlashScreenshot();
+void ShowScreenshot(DeceptionPng::Image picture, const std::string& name);
+
 /// Any thread: a short message in the lower right corner (a trophy, a saved screenshot).
 void ShowNotice(const std::string& text, int milliseconds = 3000);
 

@@ -45,7 +45,7 @@
     },
     {
       "id": "output_resolution", "label": "Window size",
-      "help": "The window's size in Windowed mode. The game draws at 1080p and is scaled to fit.",
+      "help": "The window's size in Windowed mode. The game's picture is scaled to fit.",
       "choices": [
         { "label": "1280 x 720", "set": { "output_resolution": "1280x720" } },
         { "label": "1600 x 900", "set": { "output_resolution": "1600x900" } },
@@ -85,8 +85,18 @@
       "defaults": { "sharpening": "1" }
     },
     {
+      "id": "internal_resolution", "label": "Internal resolution",
+      "help": "The size the game itself is drawn at. Higher is sharper with fewer jagged edges and needs a stronger graphics card.",
+      "choices": [
+        { "label": "1080p (game's)", "set": { "internal_resolution": "1080" } },
+        { "label": "1440p", "set": { "internal_resolution": "1440" } },
+        { "label": "4K", "set": { "internal_resolution": "2160" } }
+      ],
+      "defaults": { "internal_resolution": "1080" }
+    },
+    {
       "id": "upscaling", "label": "Upscaling",
-      "help": "How the 1080p picture is enlarged above 1080p. AMD FSR 1 keeps edges sharper than bilinear.",
+      "help": "How the picture is enlarged to a screen bigger than the internal resolution. AMD FSR 1 keeps edges sharper than bilinear.",
       "choices": [
         { "label": "Bilinear", "set": { "upscaling": "bilinear" } },
         { "label": "AMD FSR 1", "set": { "upscaling": "fsr1" } }
@@ -178,7 +188,7 @@
     },
     {
       "id": "skip_intro", "label": "Intro",
-      "help": "Skip goes past the logos, the autosave notice and \"Press ANY button\" to the title menu in about 6 seconds.",
+      "help": "Skip goes straight to the title screen, without the logos and the autosave notice.",
       "choices": [
         { "label": "Skip it", "set": { "skip_intro": "1" } },
         { "label": "Play it", "set": { "skip_intro": "0" } }

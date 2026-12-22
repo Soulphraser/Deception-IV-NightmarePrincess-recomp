@@ -206,6 +206,18 @@ set_target_properties(deception PROPERTIES C_STANDARD 11 C_EXTENSIONS OFF)
 target_compile_options(deception PRIVATE $<$<COMPILE_LANGUAGE:C>:-Wall -Wextra -Werror>)
 target_include_directories(deception PRIVATE .. ../src)
 target_link_libraries(deception PRIVATE deception_gpu atrac9 rl_achievements -pthread)
+# setup/gold_ui.h: the window look deception-setup (Linux) and deception-saves share.
+set(DECEPTION_WINDOW_SOURCES
+    third_party/imgui/imgui.cpp third_party/imgui/imgui_draw.cpp third_party/imgui/imgui_tables.cpp
+    third_party/imgui/imgui_widgets.cpp third_party/imgui/backends/imgui_impl_sdl3.cpp
+    third_party/imgui/backends/imgui_impl_sdlrenderer3.cpp)
+function(deception_gold_ui target source)
+    set(fonts ${CMAKE_CURRENT_SOURCE_DIR}/third_party/fonts)
+    target_include_directories(${target} PRIVATE third_party/imgui third_party/imgui/backends ../setup)
+    target_compile_definitions(${target} PRIVATE
+        DECEPTION_TITLE_FONT_PATH="${fonts}/Cinzel-Bold.ttf" DECEPTION_TEXT_FONT_PATH="${fonts}/JosefinSlab-SemiBold.ttf")
+    set_source_files_properties(${source} PROPERTIES OBJECT_DEPENDS "${fonts}/Cinzel-Bold.ttf;${fonts}/JosefinSlab-SemiBold.ttf")
+endfunction()
 if (WIN32)
     enable_language(RC)
     target_sources(deception PRIVATE ../res/deception.rc)
@@ -220,10 +232,10 @@ if (WIN32)
         ${CMAKE_CURRENT_SOURCE_DIR}/../res/libs.manifest $<TARGET_FILE_DIR:deception>/libs/libs.manifest)
     # deception-setup.exe (setup/): sets up a release folder (tools/package.py) from a player's dump.
     # Linked statically, so it starts without the MSYS2 DLLs.
-    add_executable(deception-setup WIN32 ../setup/main.cpp ../setup/setup.cpp ../setup/setup.rc)
+    add_executable(deception-setup WIN32 ../setup/main.cpp ../setup/setup.cpp ../setup/pkg.cpp ../setup/setup.rc)
     target_compile_definitions(deception-setup PRIVATE UNICODE _UNICODE)
     target_link_options(deception-setup PRIVATE -municode -static)
-    target_link_libraries(deception-setup PRIVATE comctl32 ole32 shell32 uuid gdi32 msimg32 dwmapi gdiplus)
+    target_link_libraries(deception-setup PRIVATE miniz::miniz comctl32 ole32 shell32 uuid gdi32 msimg32 dwmapi gdiplus)
     set_property(SOURCE ../setup/setup.rc APPEND PROPERTY OBJECT_DEPENDS
         ${CMAKE_CURRENT_SOURCE_DIR}/third_party/fonts/Cinzel-Bold.ttf
         ${CMAKE_CURRENT_SOURCE_DIR}/third_party/fonts/JosefinSlab-SemiBold.ttf)
@@ -232,16 +244,15 @@ else()
     set_target_properties(deception PROPERTIES POSITION_INDEPENDENT_CODE OFF)
     target_link_options(deception PRIVATE -no-pie)
     target_link_libraries(deception PRIVATE ${CMAKE_DL_LIBS} m)
-    # deception-setup (setup/): the same install, asking in a terminal or with the desktop's dialogs (SDL).
-    add_executable(deception-setup ../setup/main_linux.cpp ../setup/setup.cpp)
-    target_link_libraries(deception-setup PRIVATE PkgConfig::SDL3)
+    # deception-setup (setup/): the same install and the same window, drawn as deception-saves below.
+    add_executable(deception-setup ../setup/main_linux.cpp ../setup/window_linux.cpp ../setup/setup.cpp ../setup/pkg.cpp
+        ${DECEPTION_WINDOW_SOURCES})
+    target_link_libraries(deception-setup PRIVATE PkgConfig::SDL3 miniz::miniz)
+    deception_gold_ui(deception-setup ../setup/window_linux.cpp)
 endif()
 # deception-saves (saves/): converts the game's saves between the PS4, PS3, PS Vita and this port, in
 # a window drawn like deception-setup (SDL3 and Dear ImGui with its SDL renderer backend).
-set(DECEPTION_SAVES_SOURCES ../saves/main.cpp ../saves/convert.cpp
-    third_party/imgui/imgui.cpp third_party/imgui/imgui_draw.cpp third_party/imgui/imgui_tables.cpp
-    third_party/imgui/imgui_widgets.cpp third_party/imgui/backends/imgui_impl_sdl3.cpp
-    third_party/imgui/backends/imgui_impl_sdlrenderer3.cpp)
+set(DECEPTION_SAVES_SOURCES ../saves/main.cpp ../saves/convert.cpp ${DECEPTION_WINDOW_SOURCES})
 if (WIN32)
     add_executable(deception-saves WIN32 ${DECEPTION_SAVES_SOURCES} ../saves/saves.rc)
     set_property(SOURCE ../saves/saves.rc APPEND PROPERTY OBJECT_DEPENDS
@@ -250,12 +261,8 @@ if (WIN32)
 else()
     add_executable(deception-saves ${DECEPTION_SAVES_SOURCES})
 endif()
-target_include_directories(deception-saves PRIVATE third_party/imgui third_party/imgui/backends ../saves)
-target_compile_definitions(deception-saves PRIVATE
-    DECEPTION_TITLE_FONT_PATH="${CMAKE_CURRENT_SOURCE_DIR}/third_party/fonts/Cinzel-Bold.ttf"
-    DECEPTION_TEXT_FONT_PATH="${CMAKE_CURRENT_SOURCE_DIR}/third_party/fonts/JosefinSlab-SemiBold.ttf")
-set_source_files_properties(../saves/main.cpp PROPERTIES OBJECT_DEPENDS
-    "${CMAKE_CURRENT_SOURCE_DIR}/third_party/fonts/Cinzel-Bold.ttf;${CMAKE_CURRENT_SOURCE_DIR}/third_party/fonts/JosefinSlab-SemiBold.ttf")
+target_include_directories(deception-saves PRIVATE ../saves)
+deception_gold_ui(deception-saves ../saves/main.cpp)
 target_link_libraries(deception-saves PRIVATE PkgConfig::SDL3)
 # deception: runtime and renderer unit tests (bash build.sh --test builds and runs every *-test).
 add_executable(audio-test EXCLUDE_FROM_ALL ../tests/test_audio.c ${DECEPTION_COMPAT})

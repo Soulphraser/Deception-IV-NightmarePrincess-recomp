@@ -11,7 +11,6 @@
 double DeceptionWindowRefreshRate(); // deception_gpu.cpp: exact rate of the window's display, 0 when unknown
 bool DeceptionWaitForVblank(); // deception_gpu.cpp: waits for the window's display to start a refresh; false when it cannot (not Windows)
 extern "C" int deception_hdr(void); // deception_settings.cpp: settings.ini hdr
-extern "C" int deception_vblank_boost(void); // deception_settings.cpp: skip_intro's fast logos (0: off)
 
 enum GpuReadbacksMode : int { Disabled, Relaxed, Precise };
 
@@ -35,11 +34,9 @@ public:
     u32 GetReadbacksMode() { static const auto value = u32(Number("DECEPTION_READBACKS", GpuReadbacksMode::Relaxed)); return value; }
     // deception: the PS4's 60 Hz vblank. Deception sets a flip rate of 1 (a flip every second
     // vblank, 30 FPS) and steps its game logic once a frame, so any other rate changes the game's
-    // speed; skip_intro's fast logos raise it for a moment (deception_vblank_boost).
-    // DECEPTION_VBLANK_HZ fixes it (measurements).
+    // speed. DECEPTION_VBLANK_HZ sets another (measurements).
     u32 GetVblankFrequency() {
         static const long fixed = Number("DECEPTION_VBLANK_HZ", -1);
-        if (const int boost = deception_vblank_boost(); boost > 0) return u32(boost);
         return fixed > 0 ? u32(fixed) : 60u;
     }
     // The vblank period. A display within 0.5 Hz of the vblank rate (a 59.95 Hz panel at the

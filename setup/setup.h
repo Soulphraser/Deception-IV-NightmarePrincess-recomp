@@ -21,12 +21,12 @@ struct Error {
 
 struct Options {
     std::filesystem::path root; // the release folder: the game exe, prepare/, and what the setup adds
-    std::filesystem::path game; // the dump folder or its eboot.bin
-    std::filesystem::path update; // optional: the decrypted update (patch) laid over it; empty for none
+    std::filesystem::path game; // the dump folder or its eboot.bin, or the game's package (.pkg) or a folder with it
+    std::filesystem::path update; // optional: the decrypted update (patch) laid over it, a folder or its .pkg; empty for none
     std::filesystem::path save; // saves and the launch log (run.py's --user)
     std::optional<std::filesystem::path> copy_saves_from; // the old save folder, whose saves go to `save`
     std::optional<bool> skip_intro; // settings.ini skip_intro to write; unset keeps what is there
-    std::filesystem::path dlc; // optional: one more folder of DLC (e.g. shadPS4's addcont); empty for none
+    std::filesystem::path dlc; // optional: one more folder of DLC (e.g. shadPS4's addcont), or of DLC packages; empty for none
     // optional: told each step as it starts (0 to 1, and what it does); RecompLauncher's progress lines
     std::function<void(double, const std::wstring&)> progress;
 };
@@ -45,7 +45,7 @@ using Log = std::function<void(const std::wstring&)>;
 
 #ifdef _WIN32
 constexpr wchar_t kGameExe[] = L"deception.exe";
-constexpr wchar_t kShortcutName[] = L"Deception.lnk";
+constexpr wchar_t kShortcutName[] = L"Deception IV - The Nightmare Princess.lnk";
 #else
 constexpr wchar_t kGameExe[] = L"deception";
 // A desktop entry (freedesktop.org), in the application menu or on the Desktop.
@@ -68,8 +68,29 @@ std::filesystem::path game_folder(const std::filesystem::path& path);
 std::vector<std::wstring> missing_game_files(const std::filesystem::path& game);
 // The files an update needs that `update` lacks; empty for an update.
 std::vector<std::wstring> missing_update_files(const std::filesystem::path& update);
-// shadPS4's place for a game's update: the folder next to it named <game>-patch; empty when there is none.
+// shadPS4's place for a game's update: the folder next to it named <game>-patch; for a package, the
+// update's package beside it. Empty when there is none.
 std::filesystem::path update_beside(const std::filesystem::path& game);
+// What a choice in the setup window comes to: whether it can be used, and a short line about it. Each
+// takes a folder or a package (pkg.h); an empty optional choice is fine.
+struct Check {
+    bool ok = false;
+    std::wstring note;
+};
+Check check_game(const std::filesystem::path& choice);
+Check check_update(const std::filesystem::path& choice);
+Check check_dlc(const std::filesystem::path& choice);
+Check check_save(const std::filesystem::path& choice);
+
+// The update's package and the folder with the DLC packages found next to the game's package `game`
+// (its folder and the ones inside it); empty where there are none, or when `game` is no package.
+struct Beside {
+    std::filesystem::path update, dlc;
+};
+Beside packages_beside(const std::filesystem::path& game);
+// Where install() unpacks packages: dump/ in the release folder, kept when a newer release is unpacked over it.
+std::filesystem::path unpacked_folder(const std::filesystem::path& root);
+
 // What `root`/paths.ini names, if it names both folders.
 std::optional<Paths> read_paths(const std::filesystem::path& root);
 // read_paths(root), else the per-user copy: the folders to start from in a release just unpacked.
@@ -86,6 +107,8 @@ bool has_saves(const std::filesystem::path& save);
 // else the release folder's; false when unset.
 bool skip_intro(const std::filesystem::path& root, const std::filesystem::path& save);
 bool same_path(const std::filesystem::path& a, const std::filesystem::path& b);
+// The old save folder to copy from when the save folder changes and only the old one has saves.
+std::optional<std::filesystem::path> saves_to_move(const std::filesystem::path& root, const std::filesystem::path& save);
 
 // "progress 0.40 <what>": a step as RecompLauncher's setup screen reads it (--progress).
 std::wstring progress_line(double done, const std::wstring& what);

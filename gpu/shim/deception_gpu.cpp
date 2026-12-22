@@ -390,6 +390,7 @@ bool IsRenderDocLoaded() { return false; }
 void RequestScreenshot(ScreenshotRequest request) {
     if (request != ScreenshotRequest::None) {
         screenshot_requests.fetch_add(1, std::memory_order_relaxed);
+        DeceptionOverlay::FlashScreenshot();
     }
 }
 u32 ConsumeGameOnlyScreenshotRequests() {

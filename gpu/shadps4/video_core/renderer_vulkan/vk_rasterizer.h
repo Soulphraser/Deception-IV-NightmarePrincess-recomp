@@ -170,6 +170,10 @@ private:
     void PrepareRenderState(const GraphicsPipeline* pipeline);
     RenderState BeginRendering(const GraphicsPipeline* pipeline);
     RenderState BeginRenderingFull(const GraphicsPipeline* pipeline);
+    /// deception: internal resolution (key internal_resolution).
+    void ScaleTargets(const GraphicsPipeline* pipeline, u32 num_colors);
+    void ScalePushData();
+    u32 pass_lines = VideoCore::Image::GuestLines; ///< backing lines of the pass's targets
     /// deception: a draw continuing the open render pass with the same inputs gets the same render
     /// state (RenderStateMemo); nothing can have broken the pass in between (barriers, copies and
     /// dispatches end it).
@@ -190,6 +194,7 @@ private:
         bool valid = false;
         BeginSignature signature;
         RenderState state;
+        u32 lines;
     } begin_memo;
     u64 begin_memo_hits = 0, begin_memo_misses = 0;
     void Resolve();

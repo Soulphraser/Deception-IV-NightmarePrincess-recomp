@@ -91,6 +91,11 @@ static std::unordered_map<PathType, fs::path>& UserPaths() {
     // deception: the port keeps GPU caches where DECEPTION_GPU_USER_DIR points.
     const char* port_dir = std::getenv("DECEPTION_GPU_USER_DIR");
     auto user_dir = port_dir ? std::filesystem::path(port_dir) : std::filesystem::current_path() / PORTABLE_DIR;
+    // deception: made here on Linux too, so a fresh install does not fall back to shadPS4's own folder.
+    if (port_dir) {
+        std::error_code ec;
+        std::filesystem::create_directories(user_dir, ec);
+    }
     if (!std::filesystem::exists(user_dir)) {
         // If it doesn't exist, use the standard path for the platform instead.
         // NOTE: On Windows we currently just create the portable directory instead.

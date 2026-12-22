@@ -291,7 +291,25 @@ void CaptureScreenshot(const Instance& instance, Scheduler& scheduler, vk::Comma
         }
         if (saved) {
             std::printf("Screenshot: %s (%ux%u)\n", Common::FS::PathToUTF8String(path).c_str(), width, height);
-            DeceptionOverlay::ShowNotice("Screenshot saved: " + Common::FS::PathToUTF8String(path.filename()));
+            // The card's picture: 320 pixels wide, each the average of the ones it covers.
+            DeceptionPng::Image small;
+            small.width = int(std::min(width, 320u));
+            small.height = int(std::max(1u, height * u32(small.width) / width));
+            small.rgba.resize(size_t(small.width) * small.height * 4);
+            for (u32 y = 0; y < u32(small.height); ++y) {
+                const u32 y0 = y * height / small.height, y1 = std::max(y0 + 1, (y + 1) * height / small.height);
+                for (u32 x = 0; x < u32(small.width); ++x) {
+                    const u32 x0 = x * width / small.width, x1 = std::max(x0 + 1, (x + 1) * width / small.width);
+                    u32 sum[3] = {};
+                    for (u32 sy = y0; sy < y1; ++sy)
+                        for (u32 sx = x0; sx < x1; ++sx)
+                            for (u32 c = 0; c < 3; ++c) sum[c] += rgba[(size_t(sy) * width + sx) * 4 + c];
+                    u8* to = &small.rgba[(size_t(y) * small.width + x) * 4];
+                    for (u32 c = 0; c < 3; ++c) to[c] = u8(sum[c] / ((y1 - y0) * (x1 - x0)));
+                    to[3] = 255;
+                }
+            }
+            DeceptionOverlay::ShowScreenshot(std::move(small), Common::FS::PathToUTF8String(path.filename()));
         } else {
             LOG_ERROR(Render_Vulkan, "Screenshot: cannot write {}", Common::FS::PathToUTF8String(path));
             DeceptionOverlay::ShowNotice("Screenshot failed: cannot write the file");
@@ -705,11 +723,13 @@ Frame* Presenter::PrepareFrame(const Libraries::VideoOut::BufferAttributeGroup& 
                             vk::PipelineStageFlagBits2::eTransfer, vk::AccessFlagBits2::eTransferRead);
             runtime.FlushBarriers();
             DumpRaw(instance, draw_scheduler, cmdbuf, image.GetImage(),
-                    vk::ImageLayout::eTransferSrcOptimal, image.info.size.width,
-                    image.info.size.height, "display", frame_dump_index);
+                    vk::ImageLayout::eTransferSrcOptimal, image.HostSize(image.info.size.width),
+                    image.HostSize(image.info.size.height), "display", frame_dump_index);
         }
         image_view = *image.FindView(view_info).image_view;
-        image_size = vk::Extent2D{image.info.size.width, image.info.size.height};
+        // deception: larger than the game's own with internal_resolution above 1080p.
+        image_size = vk::Extent2D{image.HostSize(image.info.size.width),
+                                  image.HostSize(image.info.size.height)};
         runtime.Transit(&image, vk::ImageLayout::eShaderReadOnlyOptimal,
                         vk::PipelineStageFlagBits2::eFragmentShader,
                         vk::AccessFlagBits2::eShaderRead);

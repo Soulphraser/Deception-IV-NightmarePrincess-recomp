@@ -83,7 +83,7 @@ vblank of a 60 Hz video out. The engine also holds a dormant 60 FPS mode
 (`DECEPTION_POKE=1f561=7f,1f903=7f,1f589=9090` turns it on: the frame interval it asks for becomes 1
 and the branch that keeps 2 is skipped), but the logic does not scale its step with it: a two-second
 walk covers twice the distance and the menus repeat keys twice as fast. So no frame rate setting is
-offered; the vblank stays at 60 Hz (`GetVblankFrequency`), apart from the skip-intro boost below.
+offered; the vblank stays at 60 Hz (`GetVblankFrequency`).
 
 ## Render resolution and aspect ratio
 
@@ -92,12 +92,20 @@ The game renders at 1920x1080 and has no PS4 Pro mode: it reads only the refresh
 (the targets through 0x39ad10, most with sizes computed per pass). The runner reports a base PS4
 (`sceKernelIsNeoMode` 0) and a 1920x1080 video out; `post_process.frag` scales the picture to the
 window, and with `sharpening=1` (the default) FSR 1 RCAS (`rcas.frag`, `host_passes/rcas_pass.cpp`)
-sharpens it at the window's size. A higher internal resolution has not been done, but a battle frame
-(`DECEPTION_CAPTURE_TRIGGER`) says it can be, in the renderer rather than the game's code: a 4096x4096
-shadow pass, one 1920x1080 RGBA16F forward pass with the whole scene, a copy of it, bloom and
-luminance at 1/4 to 1/8 size, a composite to 1920x1080 RGBA8, then the UI on top; no compute passes.
-Images the game asks for at 1920x1080 as targets would be made larger on the host, with viewports,
-scissors, copies and the shaders' FragCoord and texel fetches scaled to match.
+sharpens it at the window's size.
+
+`internal_resolution` (1080, 1440 or 2160 lines) is done in the renderer; the game never knows. A
+battle frame (`DECEPTION_CAPTURE_TRIGGER`) is a 4096x4096 shadow pass, one 1920x1080 RGBA16F forward
+pass with the whole scene, a copy of it, bloom and luminance at 1/4 to 1/8 size, a composite to
+1920x1080 RGBA8, then the UI on top; no compute passes. When every target of a pass is 1920x1080
+(`Image::IsScalable`), `Rasterizer::ScaleTargets` gives each a larger backing
+(`Runtime::SetBackingLines`, which scales the picture it had into it) and the pass's viewport,
+scissor and window-space vertices are scaled to match; other passes keep the game's sizes. The
+pixel position (FragCoord) is multiplied by `pixel_scale` in the push constants, so shaders see the
+game's pixels. None of the shaders the game has been seen to use fetch texels by coordinate or ask
+for an image's size; one that did would need the same. A read-back, a CPU upload or a copy with an
+image of another size puts an image back to 1920x1080 first. `DECEPTION_LOG_SCALING=1` prints each
+change: after the first frames there should be none.
 
 The picture is 16:9 only: the window's size list holds only 16:9 sizes, and the fullscreen modes
 fit 16:9 into the screen (`DeceptionSettings::PickFullscreen`) with black bars on other shapes. An
@@ -127,12 +135,12 @@ state queries) and `DECEPTION_AUDIODEC_TRACE=1` log what the game asks.
 
 ## Starting, the title screen and leaving
 
-With `skip_intro=1` (the default) `src/runtime_intro.c` plays the start as a hurried player would:
-the vblank runs at 600 Hz through the KOEI TECMO and TECMO logos, Cross is tapped on the autosave
-notice, and "Press ANY button" gets one Cross 3 s after its data loads, which opens the title menu
-(NEW GAME / CONTINUE) for the player. Each screen is recognised by the archive entry the game reads
-(`COMMON_WINDOW_G1T`, `TITLEMENU_G1T` in `FILE_PS4/archive00.lnk`, found by name in its `.h`). The
-tap is single on purpose: a second one could choose a menu entry.
+The game's screens are modes of one manager (image offset 0xba1b60: previous +0xc, current +0x10,
+next +0x14). A start goes 0 (boot), 7 (the logos and the autosave notice), 5 (the save check), then
+the title screen (8). With `skip_intro=1` (the default) `skip_intro` in `src/runtime_game.c` changes
+the mode that boot asks for from 7 to 5, after checking the code is what it expects: the logos and
+the notice never run, nothing is sped up and no button is pressed for the player, who arrives at
+"Press ANY button".
 
 F4, or Select and Start pressed together, asks "Exit Deception?" anywhere. The prompt is drawn by
 the overlay and takes the input while open; Yes pushes the same quit event as closing the window.
@@ -170,7 +178,19 @@ Trophies come from the dump's `sce_sys/trophy/trophy00.trp` (35); unlocks are ke
 
 `deception-setup.exe` (`setup/`) is drawn like the game's dialogs too (GDI text in the same two
 fonts, embedded in `setup/setup.rc` and loaded for the process only; GDI+ for the gold frame and the
-amber band of the action that is ready). It runs `prepare/run.py prepare` into `game/` beside it, rewrites the
+amber band of the action that is ready). On Linux the same window is `setup/window_linux.cpp`, drawn
+with SDL and ImGui through `setup/gold_ui.h`, which `deception-saves` shares; `--terminal`, or no
+display, asks in the terminal instead.
+
+The game, update and DLC are each a folder or a PKG. `setup/pkg.cpp` reads PKGs: the header's
+entries (sce_sys), then the outer PFS (AES-XTS with keys derived from the content ID and the
+all-zero passcode that decrypted packages use), the PFSC compression inside it and the inner PFS
+with the files. A retail PKG is encrypted for a console and is refused with a message saying so;
+there are no console keys here. Packages are unpacked once into `dump/` in the release folder
+(`CUSA02859`, `CUSA02859-patch`, `CUSA02859-DLC/<label>`; a `.from.txt` in each says which package it
+came from), and the rest works on those folders as on a player's own.
+
+It runs `prepare/run.py prepare` into `game/` beside it, rewrites the
 game's instructions for this CPU if needed, writes `settings.ini` from the template when there is
 none, sets its `skip_intro` line from the window's checkbox, and writes `paths.ini` with the game and
 save folders and, when chosen, `update=` and `dlc=`. Nothing is written outside the release folder

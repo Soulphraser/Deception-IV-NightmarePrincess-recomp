@@ -2,26 +2,22 @@
 // deception-setup (Linux): sets up the release folder it sits in (tools/package.py) from the player's
 // Deception dump, so the game starts from deception or its menu entry.
 //
-// With no arguments it asks for the game folder (the dump), the save folder, whether to skip the
-// intro logos (settings.ini skip_intro) and an optional extra DLC folder, installs, and offers
-// a menu entry and to start the game: in the terminal it was started from, or with the desktop's
-// dialogs (SDL: the folder picker and message boxes) when it has none, as from a file manager. Run it
-// again to change either folder, or after unpacking a newer release over the folder.
+// With no arguments it opens a window (window_linux.cpp), the one the setup has on Windows; without a
+// display, or with --terminal, it asks the same in the terminal. Run it again to change a folder, or
+// after unpacking a newer release over the folder.
 // With arguments it installs from the command line:
 //
-//     deception-setup --game <dump or eboot.bin> [--save <folder>] [--copy-saves]
+//     deception-setup --game <package or dump> [--save <folder>] [--copy-saves]
 //                       [--update <folder>|--no-update] [--dlc <folder>|--no-dlc] [--skip-intro|--play-intro]
 //                       [--shortcut <folder>|desktop|menu] [--progress]
 
 #include "setup.h"
+#include "window_linux.h"
 
-#include <SDL3/SDL.h>
 #include <unistd.h>
 
-#include <atomic>
 #include <cstdio>
 #include <cstdlib>
-#include <deque>
 #include <iostream>
 #include <string>
 #include <vector>
@@ -29,16 +25,6 @@
 namespace fs = std::filesystem;
 
 namespace {
-
-constexpr char kTitle[] = "Deception setup";
-
-// The old save folder to copy from when the save folder changes and only the old one has saves.
-std::optional<fs::path> saves_to_move(const fs::path& root, const fs::path& save) {
-    auto old = setup::remembered_paths(root);
-    if (!old || setup::same_path(old->save, save) || !setup::has_saves(old->save) || setup::has_saves(save))
-        return std::nullopt;
-    return old->save;
-}
 
 void out(const std::wstring& s) {
     std::cout << setup::narrow(s) << std::endl;
@@ -51,16 +37,18 @@ void err(const std::wstring& s) {
 // --- command line -------------------------------------------------------------------------------
 
 constexpr wchar_t kUsage[] =
-    L"usage: deception-setup --game <dump or eboot.bin> [--update <folder>|--no-update]\n"
+    L"usage: deception-setup --game <package or dump> [--update <folder>|--no-update]\n"
     L"                         [--save <folder>] [--copy-saves]\n"
     L"                         [--dlc <folder>|--no-dlc] [--skip-intro|--play-intro]\n"
     L"                         [--shortcut <folder>|desktop|menu] [--progress]\n"
-    L"  --game        the decrypted game dump (eboot.bin, sce_module, sce_sys, FILE_PS4); only ever read\n"
-    L"  --update      its decrypted update (patch), laid over the game (default: the one paths.ini\n"
+    L"  --game        the game's decrypted package (.pkg), or its dump folder (eboot.bin, sce_module,\n"
+    L"                sce_sys, FILE_PS4); only ever read. A package is unpacked into dump here, with\n"
+    L"                the update and DLC packages found next to it\n"
+    L"  --update      its decrypted update (patch), a package or a folder (default: the one paths.ini\n"
     L"                names, else <game>-patch next to it, as shadPS4 keeps it); --no-update runs without\n"
     L"  --save        where your saves go (default: the one paths.ini names, else save/ here)\n"
     L"  --copy-saves  when --save changes, copy the saves from the old save folder\n"
-    L"  --dlc         one more folder of DLC to read, e.g. shadPS4's addcont (default: the one\n"
+    L"  --dlc         one more folder of DLC to read: packages, or e.g. shadPS4's addcont (default: the one\n"
     L"                paths.ini names); --no-dlc reads only the save folder's addcont\n"
     L"  --skip-intro, --play-intro\n"
     L"                skip the start-up logos and notices, or show them again\n"
@@ -68,7 +56,7 @@ constexpr wchar_t kUsage[] =
     L"  --shortcut    also write the game's desktop entry into this folder, onto the Desktop or into\n"
     L"                the application menu\n"
     L"  --progress    also print each step as \"progress <0 to 1> <step>\" (RecompLauncher)\n"
-    L"Sets up the folder this program is in. With no arguments, asks for the folders.";
+    L"Sets up the folder this program is in. With no arguments, opens the setup window; --terminal asks in the terminal instead.";
 
 fs::path shortcut_folder(const std::wstring& where) {
     if (where == L"desktop")
@@ -117,13 +105,13 @@ int run_cli(const std::vector<std::wstring>& args) {
         opt.game = setup::path_of(game);
         auto old = setup::remembered_paths(opt.root);
         opt.save = !save.empty() ? setup::path_of(save) : old ? old->save : setup::default_save();
-        opt.dlc = no_dlc ? fs::path() : !dlc.empty() ? setup::path_of(dlc) : old ? old->dlc : fs::path();
+        opt.dlc = no_dlc ? fs::path() : !dlc.empty() ? setup::path_of(dlc) : old && !old->dlc.empty() ? old->dlc : setup::packages_beside(opt.game).dlc;
         opt.update = no_update                     ? fs::path()
                      : !update.empty()             ? setup::path_of(update)
                      : old && !old->update.empty() ? old->update
                                                    : setup::update_beside(opt.game);
         if (copy_saves)
-            opt.copy_saves_from = saves_to_move(opt.root, opt.save);
+            opt.copy_saves_from = setup::saves_to_move(opt.root, opt.save);
         opt.skip_intro = skip_intro;
         if (progress)
             opt.progress = [&](double done, const std::wstring& what) { out(setup::progress_line(done, what)); };
@@ -200,86 +188,9 @@ public:
     void log(const std::wstring& line) override { out(line); }
 };
 
-// The desktop's dialogs, through SDL.
-class DialogAsker : public Asker {
-public:
-    std::optional<fs::path> folder(const std::wstring& title, const fs::path& current) override {
-        struct Pick {
-            std::atomic<bool> done{false};
-            std::optional<fs::path> path;
-            std::string error;
-        } pick;
-        std::string title_text = setup::narrow(title), location = current.native();
-        SDL_PropertiesID props = SDL_CreateProperties();
-        SDL_SetStringProperty(props, SDL_PROP_FILE_DIALOG_TITLE_STRING, title_text.c_str());
-        std::error_code ec;
-        fs::path start = current.empty() ? fs::path() : setup::game_folder(current);
-        if (!start.empty() && fs::is_directory(start, ec))
-            SDL_SetStringProperty(props, SDL_PROP_FILE_DIALOG_LOCATION_STRING, start.c_str());
-        // The callback may run on another thread; `done` is set last.
-        auto picked = [](void* data, const char* const* files, int) {
-            auto* p = static_cast<Pick*>(data);
-            if (!files)
-                p->error = SDL_GetError();
-            else if (files[0])
-                p->path = fs::path(files[0]);
-            p->done = true;
-        };
-        SDL_ShowFileDialogWithProperties(SDL_FILEDIALOG_OPENFOLDER, picked, &pick, props);
-        while (!pick.done) {
-            SDL_Event e;
-            SDL_WaitEventTimeout(&e, 50);
-        }
-        SDL_DestroyProperties(props);
-        if (!pick.error.empty())
-            tell(L"No folder picker is available (" + setup::widen(pick.error) +
-                     L").\n\nRun deception-setup in a terminal, or with --game <folder>.",
-                 true);
-        return pick.path;
-    }
-    int choose(const std::wstring& question, const std::vector<std::wstring>& answers) override {
-        std::string message = setup::narrow(question);
-        std::vector<std::string> labels;
-        for (const std::wstring& a : answers)
-            labels.push_back(setup::narrow(a));
-        std::vector<SDL_MessageBoxButtonData> buttons;
-        for (size_t i = 0; i < labels.size(); ++i) {
-            SDL_MessageBoxButtonFlags flags = i == 0                    ? SDL_MESSAGEBOX_BUTTON_RETURNKEY_DEFAULT
-                                              : i + 1 == labels.size() ? SDL_MESSAGEBOX_BUTTON_ESCAPEKEY_DEFAULT
-                                                                       : 0;
-            buttons.push_back({flags, static_cast<int>(i), labels[i].c_str()});
-        }
-        SDL_MessageBoxData box = {SDL_MESSAGEBOX_INFORMATION, nullptr, kTitle, message.c_str(),
-                                  static_cast<int>(buttons.size()), buttons.data(), nullptr};
-        int picked = -1;
-        return SDL_ShowMessageBox(&box, &picked) ? picked : -1;
-    }
-    void tell(const std::wstring& message, bool error) override {
-        (error ? err : out)(message);
-        std::wstring text = message;
-        if (error && !lines_.empty()) {
-            text += L"\n\nThe last lines of the setup's output:";
-            for (const std::wstring& line : lines_)
-                text += L"\n" + line;
-        }
-        SDL_ShowSimpleMessageBox(error ? SDL_MESSAGEBOX_ERROR : SDL_MESSAGEBOX_INFORMATION, kTitle,
-                                 setup::narrow(text).c_str(), nullptr);
-    }
-    void log(const std::wstring& line) override {
-        out(line);
-        lines_.push_back(line);
-        if (lines_.size() > 12)
-            lines_.pop_front();
-    }
-
-private:
-    std::deque<std::wstring> lines_;
-};
-
 // Replaces this process with the game, started in its folder as its menu entry would.
 void play(Asker& ask, const fs::path& root) {
     fs::path exe = root / setup::kGameExe;
-    SDL_Quit();
     if (!chdir(root.c_str()))
         execl(exe.c_str(), exe.c_str(), static_cast<char*>(nullptr));
     ask.tell(L"Cannot start " + setup::text(exe), true);
@@ -307,7 +218,7 @@ int run_asking(Asker& ask) {
     }
 
     std::optional<fs::path> game =
-        ask.folder(L"Select the game folder (your game dump, the one with eboot.bin)", paths ? paths->game : fs::path());
+        ask.folder(L"The game's decrypted package (.pkg), or your dump folder (the one with eboot.bin)", paths ? paths->game : fs::path());
     if (!game)
         return 1;
     // Its update (patch): the one named before, else shadPS4's <game>-patch beside it.
@@ -348,7 +259,7 @@ int run_asking(Asker& ask) {
         return 1;
 
     // An extra DLC folder, read next to the save folder's addcont (e.g. shadPS4's addcont).
-    fs::path dlc = paths ? paths->dlc : fs::path();
+    fs::path dlc = paths && !paths->dlc.empty() ? paths->dlc : setup::packages_beside(*game).dlc;
     int extra = dlc.empty()
                     ? ask.choose(L"Also read DLC from another folder (e.g. shadPS4's addcont)?\n\n"
                                  L"DLC in the save folder's addcont folder is always read.",
@@ -373,7 +284,7 @@ int run_asking(Asker& ask) {
     opt.skip_intro = (skip == 0) == skipping;
     opt.dlc = dlc;
     try {
-        if (auto old = saves_to_move(opt.root, opt.save)) {
+        if (auto old = setup::saves_to_move(opt.root, opt.save)) {
             int answer = ask.choose(L"Copy your saves to the new save folder?\n\nFrom: " + setup::text(*old) +
                                         L"\nTo: " + setup::text(save),
                                     {L"Yes", L"No", L"Cancel"});
@@ -405,21 +316,17 @@ int main(int argc, char** argv) {
     std::vector<std::wstring> args;
     for (int i = 1; i < argc; ++i)
         args.push_back(setup::widen(argv[i]));
-    if (!args.empty())
+    if (!args.empty() && args[0] != L"--terminal")
         return run_cli(args);
+    // The window, where there is a display; else questions in the terminal (over SSH, on a console).
+    const bool terminal = args.size() == 1 && args[0] == L"--terminal";
+    if (int code = 0; !terminal && run_window(setup::exe_folder(), code))
+        return code;
     if (isatty(STDIN_FILENO) && isatty(STDOUT_FILENO)) {
         TerminalAsker ask;
         out(L"Deception setup (Ctrl+C or Ctrl+D cancels)\n");
         return run_asking(ask);
     }
-    // SIGTERM and SIGINT end the setup as usual (SDL would turn them into a quit event nobody reads).
-    SDL_SetHint(SDL_HINT_NO_SIGNAL_HANDLERS, "1");
-    if (!SDL_Init(SDL_INIT_VIDEO)) {
-        err(std::wstring(kUsage) + L"\n\nNo terminal and no display (" + setup::widen(SDL_GetError()) + L").");
-        return 2;
-    }
-    DialogAsker ask;
-    int rc = run_asking(ask);
-    SDL_Quit();
-    return rc;
+    err(std::wstring(kUsage) + L"\n\nNo terminal and no display.");
+    return 2;
 }

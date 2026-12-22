@@ -2,13 +2,13 @@
 // deception-setup.exe: sets up the release folder it sits in (tools/package.py) from the player's
 // Deception dump, so the game starts from deception.exe or a desktop shortcut.
 //
-// With no arguments it opens a window: the game folder (the dump), its update, the extra DLC folder, the save
+// With no arguments it opens a window: the game (its package or a dump folder), its update, the DLC, the save
 // folder, whether to skip the intro logos (settings.ini skip_intro), Install and Exit; after an
 // install it offers a desktop shortcut. Run it again to change a folder, or after unpacking a newer
 // release over the folder.
 // With arguments it installs from the command line:
 //
-//     deception-setup.exe --game <dump or eboot.bin> [--update <folder>|--no-update] [--save <folder>] [--copy-saves]
+//     deception-setup.exe --game <package or dump> [--update <folder>|--no-update] [--save <folder>] [--copy-saves]
 //                           [--dlc <folder>|--no-dlc] [--skip-intro|--play-intro]
 //                           [--shortcut <folder>|desktop] [--progress]
 
@@ -21,6 +21,7 @@
 #include <shellapi.h>
 #include <shobjidl.h>
 
+#include <algorithm>
 #include <memory>
 #include <string>
 #include <thread>
@@ -31,14 +32,6 @@ namespace fs = std::filesystem;
 namespace {
 
 constexpr wchar_t kTitle[] = L"Deception setup";
-
-// The old save folder to copy from when the save folder changes and only the old one has saves.
-std::optional<fs::path> saves_to_move(const fs::path& root, const fs::path& save) {
-    auto old = setup::remembered_paths(root);
-    if (!old || setup::same_path(old->save, save) || !setup::has_saves(old->save) || setup::has_saves(save))
-        return std::nullopt;
-    return old->save;
-}
 
 // --- command line -------------------------------------------------------------------------------
 
@@ -79,16 +72,18 @@ private:
 };
 
 constexpr wchar_t kUsage[] =
-    L"usage: deception-setup.exe --game <dump or eboot.bin> [--update <folder>|--no-update]\n"
+    L"usage: deception-setup.exe --game <package or dump> [--update <folder>|--no-update]\n"
     L"                             [--save <folder>] [--copy-saves]\n"
     L"                             [--dlc <folder>|--no-dlc] [--skip-intro|--play-intro]\n"
     L"                             [--shortcut <folder>|desktop] [--progress]\n"
-    L"  --game        the decrypted game dump (eboot.bin, sce_module, sce_sys, FILE_PS4); only ever read\n"
-    L"  --update      its decrypted update (patch), laid over the game (default: the one paths.ini\n"
+    L"  --game        the game's decrypted package (.pkg), or its dump folder (eboot.bin, sce_module,\n"
+    L"                sce_sys, FILE_PS4); only ever read. A package is unpacked into dump here, with\n"
+    L"                the update and DLC packages found next to it\n"
+    L"  --update      its decrypted update (patch), a package or a folder (default: the one paths.ini\n"
     L"                names, else <game>-patch next to it, as shadPS4 keeps it); --no-update runs without\n"
     L"  --save        where your saves go (default: the one paths.ini names, else save\\ here)\n"
     L"  --copy-saves  when --save changes, copy the saves from the old save folder\n"
-    L"  --dlc         one more folder of DLC to read, e.g. shadPS4's addcont (default: the one\n"
+    L"  --dlc         one more folder of DLC to read: packages, or e.g. shadPS4's addcont (default: the one\n"
     L"                paths.ini names); --no-dlc reads only the save folder's addcont\n"
     L"  --skip-intro, --play-intro\n"
     L"                skip the start-up logos and notices, or show them again\n"
@@ -137,13 +132,13 @@ int run_cli(const std::vector<std::wstring>& args) {
         opt.game = game;
         auto old = setup::remembered_paths(opt.root);
         opt.save = !save.empty() ? fs::path(save) : old ? old->save : setup::default_save();
-        opt.dlc = no_dlc ? fs::path() : !dlc.empty() ? fs::path(dlc) : old ? old->dlc : fs::path();
+        opt.dlc = no_dlc ? fs::path() : !dlc.empty() ? fs::path(dlc) : old && !old->dlc.empty() ? old->dlc : setup::packages_beside(opt.game).dlc;
         opt.update = no_update            ? fs::path()
                      : !update.empty()    ? fs::path(update)
                      : old && !old->update.empty() ? old->update
                                           : setup::update_beside(opt.game);
         if (copy_saves)
-            opt.copy_saves_from = saves_to_move(opt.root, opt.save);
+            opt.copy_saves_from = setup::saves_to_move(opt.root, opt.save);
         opt.skip_intro = skip_intro;
         if (progress)
             opt.progress = [&](double done, const std::wstring& what) { con.out(setup::progress_line(done, what)); };
@@ -177,13 +172,15 @@ enum : int {
     kDlcBrowse,
     kSaveEdit,
     kSaveBrowse,
+    kGamePackage,
+    kUpdatePackage,
     kPlay,
     kSkipIntro,
 };
 // The fonts in setup.rc (RCDATA), the same as the game's Display Settings page.
 enum : int { kTitleFont = 201, kTextFont = 202 };
 enum : UINT {
-    kMsgLog = WM_APP + 1, // lParam: std::wstring* line
+    kMsgStep = WM_APP + 1, // wParam: per mille done; lParam: std::wstring* what
     kMsgDone,             // wParam: 1 ok; lParam: std::wstring* exe path or error
 };
 
@@ -199,18 +196,20 @@ constexpr COLORREF Title = RGB(0xf2, 0xd4, 0x9c), Help = RGB(0xe8, 0xda, 0xbd);
 constexpr COLORREF Good = RGB(0xe6, 0xc8, 0x7e), Bad = RGB(0xe8, 0x6a, 0x48);
 } // namespace color
 
-// One folder row: its label, the field and Browse, and what the check says about the folder.
+// One row: its label, the field, PKG... (the game and its update) and Folder..., and what the check
+// says about the choice.
 struct Folder {
     const wchar_t* label;
     int y;
-    HWND edit = nullptr, browse = nullptr;
+    bool package = false; // may be a package too
+    HWND edit = nullptr, pick = nullptr, browse = nullptr;
     std::wstring note;
     bool ok = false;
 };
 
 struct Ui {
     HWND wnd = nullptr, play = nullptr, install = nullptr, exit = nullptr, skip_intro = nullptr;
-    Folder game{L"GAME FOLDER", 90}, update{L"UPDATE FOLDER (OPTIONAL)", 166}, dlc{L"EXTRA DLC FOLDER (OPTIONAL)", 242},
+    Folder game{L"GAME (PKG OR FOLDER)", 90, true}, update{L"UPDATE (OPTIONAL)", 166, true}, dlc{L"DLC (OPTIONAL)", 242},
         save{L"SAVE FOLDER", 318};
     std::vector<HWND> inputs; // disabled while installing (Play Game too, and until the folder is set up)
     HFONT font = nullptr, bold = nullptr, title = nullptr;
@@ -219,13 +218,15 @@ struct Ui {
     bool busy = false, skip = true;
     std::wstring status;
     bool status_bad = false;
+    int progress = -1; // per mille while installing
     fs::path root;
 };
 Ui ui;
 
 // Layout in 96-dpi units; the client area is kWidth x kHeight.
 constexpr int kWidth = 640, kHeight = 570;
-constexpr int kRowLeft = 44, kRowRight = 596, kRowHeight = 66, kFieldLeft = 58, kBrowseLeft = 480, kBrowseWidth = 100;
+constexpr int kRowLeft = 44, kRowRight = 596, kRowHeight = 66, kFieldLeft = 58, kBrowseLeft = 508, kBrowseWidth = 74;
+constexpr int kPackageLeft = 442, kPackageWidth = 62;
 constexpr int kPanelTop = 14, kPanelBottom = 448, kButtonsTop = 516;
 
 int px(int v) {
@@ -344,7 +345,7 @@ struct Canvas {
 
 // The box the edit sits in: a dark field in a dark gold line.
 RECT field_box(const Folder& f) {
-    return rect(kFieldLeft, f.y + 32, kBrowseLeft - kFieldLeft - 10, 28);
+    return rect(kFieldLeft, f.y + 32, (f.package ? kPackageLeft : kBrowseLeft) - kFieldLeft - 8, 28);
 }
 
 void paint(HDC dc) {
@@ -366,6 +367,13 @@ void paint(HDC dc) {
             c.rect(float(box.left), float(box.top), float(box.right), float(box.bottom), color::GoldDim, pxf(1.0f));
         }
         c.rule(pxf(40), pxf(kWidth - 40), pxf(kPanelBottom + 56));
+        if (ui.progress >= 0) { // a gold bar while it installs
+            const float x0 = pxf(80), x1 = pxf(kWidth - 80), y0 = pxf(kPanelBottom + 34), y1 = pxf(kPanelBottom + 44);
+            Gdiplus::SolidBrush back(gp(color::Field)), bar(gp(color::BandMid));
+            c.g.FillRectangle(&back, x0, y0, x1 - x0, y1 - y0);
+            c.g.FillRectangle(&bar, x0, y0, (x1 - x0) * float(std::min(ui.progress, 1000)) / 1000.0f, y1 - y0);
+            c.rect(x0, y0, x1, y1, color::GoldDim, pxf(1.0f));
+        }
     }
     text(dc, L"DECEPTION SETUP", rect(0, 26, kWidth, 34), ui.title, color::Title, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
     for (const Folder* f : {&ui.game, &ui.update, &ui.dlc, &ui.save}) {
@@ -373,7 +381,7 @@ void paint(HDC dc) {
         text(dc, f->note, rect(kFieldLeft + 260, f->y + 6, kRowRight - 16 - kFieldLeft - 260, 24), ui.font,
              f->ok ? color::Good : color::Bad, DT_RIGHT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
     }
-    text(dc, ui.status, rect(28, kPanelBottom + 8, kWidth - 56, 42), ui.font, ui.status_bad ? color::Bad : color::Help,
+    text(dc, ui.status, rect(28, kPanelBottom + 8, kWidth - 56, ui.progress >= 0 ? 24 : 42), ui.font, ui.status_bad ? color::Bad : color::Help,
          DT_CENTER | DT_WORDBREAK | DT_END_ELLIPSIS);
 }
 
@@ -383,7 +391,8 @@ void paint(HDC dc) {
 void draw_button(const DRAWITEMSTRUCT& d) {
     HDC dc = d.hDC;
     RECT r = d.rcItem;
-    const bool browse = d.CtlID == kGameBrowse || d.CtlID == kUpdateBrowse || d.CtlID == kDlcBrowse || d.CtlID == kSaveBrowse;
+    const bool browse = d.CtlID == kGameBrowse || d.CtlID == kUpdateBrowse || d.CtlID == kDlcBrowse || d.CtlID == kSaveBrowse ||
+                        d.CtlID == kGamePackage || d.CtlID == kUpdatePackage;
     fill(dc, r, d.hwndItem == ui.skip_intro || browse ? color::Panel : color::Back);
     bool disabled = d.itemState & ODS_DISABLED, pressed = d.itemState & ODS_SELECTED, focus = d.itemState & ODS_FOCUS;
     wchar_t label[128] = {};
@@ -440,41 +449,17 @@ void set_status(std::wstring s, bool bad = false) {
     InvalidateRect(ui.wnd, &r, FALSE);
 }
 
-// Checks the four folders, shows the result in each row and enables Install when all are usable.
+// Checks the four choices, shows the result in each row and enables Install when all are usable.
 void validate() {
-    std::error_code ec;
-    std::wstring game = text_of(ui.game.edit), update = text_of(ui.update.edit), dlc = text_of(ui.dlc.edit),
-                 save = text_of(ui.save.edit);
-    ui.game.ok = false;
-    if (game.empty()) {
-        ui.game.note = L"Required: your decrypted dump";
-    } else if (!fs::is_directory(setup::game_folder(game), ec)) {
-        ui.game.note = L"Folder not found";
-    } else if (auto missing = setup::missing_game_files(game); !missing.empty()) {
-        ui.game.note = L"Not a Deception dump: no " + missing.front();
-    } else {
-        ui.game.ok = true;
-        ui.game.note = L"Deception dump found";
+    bool usable = true;
+    for (auto [row, check] : {std::pair(&ui.game, &setup::check_game), std::pair(&ui.update, &setup::check_update),
+                              std::pair(&ui.dlc, &setup::check_dlc), std::pair(&ui.save, &setup::check_save)}) {
+        const setup::Check c = check(text_of(row->edit));
+        row->ok = c.ok;
+        row->note = c.note;
+        usable = usable && c.ok;
     }
-    ui.update.ok = false;
-    if (update.empty()) {
-        ui.update.ok = true;
-        ui.update.note = L"Optional: none chosen";
-    } else if (!fs::is_directory(setup::game_folder(update), ec)) {
-        ui.update.note = L"Folder not found";
-    } else if (auto missing = setup::missing_update_files(setup::game_folder(update)); !missing.empty()) {
-        ui.update.note = L"Not an update: no " + missing.front();
-    } else {
-        ui.update.ok = true;
-        ui.update.note = L"Update found";
-    }
-    ui.dlc.ok = dlc.empty() || fs::is_directory(fs::path(dlc), ec);
-    ui.dlc.note = dlc.empty() ? L"Optional: none chosen" : ui.dlc.ok ? L"Folder found" : L"Folder not found";
-    ui.save.ok = !save.empty();
-    ui.save.note = !ui.save.ok                         ? L"Required"
-                   : fs::is_directory(fs::path(save), ec) ? L"Folder found"
-                                                        : L"Created when you install";
-    EnableWindow(ui.install, !ui.busy && ui.game.ok && ui.update.ok && ui.dlc.ok && ui.save.ok);
+    EnableWindow(ui.install, !ui.busy && usable);
     InvalidateRect(ui.wnd, nullptr, FALSE);
     InvalidateRect(ui.install, nullptr, FALSE);
     InvalidateRect(ui.play, nullptr, FALSE);
@@ -500,15 +485,19 @@ void play() {
     DestroyWindow(ui.wnd);
 }
 
-// The shell's folder picker, starting in the folder the field names when it exists.
-void browse(HWND edit, const wchar_t* title) {
+// The shell's picker for a folder, or for a package (`package`), starting where the field points when
+// that exists.
+void browse(HWND edit, const wchar_t* title, bool package = false) {
     IFileOpenDialog* dlg = nullptr;
     if (FAILED(CoCreateInstance(CLSID_FileOpenDialog, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&dlg))))
         return;
     DWORD opts = 0;
     dlg->GetOptions(&opts);
     dlg->SetTitle(title);
-    dlg->SetOptions(opts | FOS_PICKFOLDERS | FOS_FORCEFILESYSTEM);
+    dlg->SetOptions(opts | (package ? FOS_FILEMUSTEXIST : FOS_PICKFOLDERS) | FOS_FORCEFILESYSTEM);
+    const COMDLG_FILTERSPEC types[] = {{L"PS4 packages (*.pkg)", L"*.pkg"}, {L"All files", L"*.*"}};
+    if (package)
+        dlg->SetFileTypes(2, types);
     std::wstring current = text_of(edit);
     if (!current.empty()) {
         std::error_code ec;
@@ -532,6 +521,33 @@ void browse(HWND edit, const wchar_t* title) {
     dlg->Release();
 }
 
+// The update and DLC packages next to the game's come with it, as does shadPS4's <game>-patch; a
+// choice already made stays.
+void take_companions() {
+    const fs::path game = text_of(ui.game.edit);
+    const setup::Beside beside = setup::packages_beside(game);
+    if (text_of(ui.update.edit).empty())
+        if (fs::path update = beside.update.empty() ? setup::update_beside(game) : beside.update; !update.empty())
+            SetWindowTextW(ui.update.edit, update.c_str());
+    if (text_of(ui.dlc.edit).empty() && !beside.dlc.empty())
+        SetWindowTextW(ui.dlc.edit, beside.dlc.c_str());
+}
+
+// A file or folder dropped on the window goes to the row it fits.
+void drop(const std::wstring& path) {
+    if (ui.busy)
+        return;
+    if (setup::check_game(path).ok) {
+        SetWindowTextW(ui.game.edit, path.c_str());
+    } else if (setup::check_update(path).ok) {
+        SetWindowTextW(ui.update.edit, path.c_str());
+    } else if (setup::check_dlc(path).ok) {
+        SetWindowTextW(ui.dlc.edit, path.c_str());
+    } else {
+        set_status(L"That is not a package or dump of the game.", true);
+    }
+}
+
 void start_install() {
     if (ui.busy || !IsWindowEnabled(ui.install))
         return;
@@ -545,7 +561,7 @@ void start_install() {
     opt.update = update;
     opt.skip_intro = ui.skip;
     try {
-        if (auto old = saves_to_move(opt.root, opt.save)) {
+        if (auto old = setup::saves_to_move(opt.root, opt.save)) {
             std::wstring ask = L"Copy your saves to the new save folder?\n\nFrom: " + old->wstring() + L"\nTo: " + save;
             int answer = MessageBoxW(ui.wnd, ask.c_str(), kTitle, MB_YESNOCANCEL | MB_ICONQUESTION);
             if (answer == IDCANCEL)
@@ -558,11 +574,13 @@ void start_install() {
         return;
     }
     set_status(L"Installing...");
+    ui.progress = 0;
     set_busy(true);
+    opt.progress = [wnd = ui.wnd](double done, const std::wstring& what) {
+        PostMessageW(wnd, kMsgStep, static_cast<WPARAM>(done * 1000), reinterpret_cast<LPARAM>(new std::wstring(what)));
+    };
     std::thread([opt, wnd = ui.wnd] {
-        auto log = [wnd](const std::wstring& line) {
-            PostMessageW(wnd, kMsgLog, 0, reinterpret_cast<LPARAM>(new std::wstring(line)));
-        };
+        auto log = [](const std::wstring& line) { OutputDebugStringW((line + L"\n").c_str()); };
         try {
             fs::path exe = setup::install(opt, log);
             PostMessageW(wnd, kMsgDone, 1, reinterpret_cast<LPARAM>(new std::wstring(exe.wstring())));
@@ -573,6 +591,18 @@ void start_install() {
 }
 
 void finish_install(bool ok, const std::wstring& value) {
+    ui.progress = -1;
+    if (ok) {
+        // The packages are unpacked now: show where the game is used from.
+        try {
+            if (auto paths = setup::read_paths(ui.root)) {
+                SetWindowTextW(ui.game.edit, paths->game.c_str());
+                SetWindowTextW(ui.update.edit, paths->update.c_str());
+                SetWindowTextW(ui.dlc.edit, paths->dlc.c_str());
+            }
+        } catch (const setup::Error&) {
+        }
+    }
     set_busy(false);
     if (!ok) {
         set_status(L"Install failed. Check the folders and press Install again.", true);
@@ -602,24 +632,26 @@ HWND add(const wchar_t* cls, const wchar_t* label, DWORD style, RECT r, int id) 
     return c;
 }
 
-void add_folder(Folder& f, int edit_id, int browse_id) {
+void add_folder(Folder& f, int edit_id, int browse_id, int package_id = 0) {
     RECT box = field_box(f);
     // The edit inside its drawn box, its text centred on the box's height.
     int h = px(20);
     RECT r = {box.left + px(7), box.top + (box.bottom - box.top - h) / 2, box.right - px(7), 0};
     r.bottom = r.top + h;
     f.edit = add(WC_EDITW, L"", WS_TABSTOP | ES_AUTOHSCROLL, r, edit_id);
-    f.browse = add(WC_BUTTONW, L"Browse...", WS_TABSTOP | BS_OWNERDRAW, rect(kBrowseLeft, f.y + 31, kBrowseWidth, 30),
+    if (f.package)
+        f.pick = add(WC_BUTTONW, L"PKG...", WS_TABSTOP | BS_OWNERDRAW, rect(kPackageLeft, f.y + 31, kPackageWidth, 30), package_id);
+    f.browse = add(WC_BUTTONW, L"Folder...", WS_TABSTOP | BS_OWNERDRAW, rect(kBrowseLeft, f.y + 31, kBrowseWidth, 30),
                    browse_id);
 }
 
 void create_controls() {
     // Tab order: the four folders top to bottom, the intro box, then the buttons.
-    add_folder(ui.game, kGameEdit, kGameBrowse);
-    add_folder(ui.update, kUpdateEdit, kUpdateBrowse);
+    add_folder(ui.game, kGameEdit, kGameBrowse, kGamePackage);
+    add_folder(ui.update, kUpdateEdit, kUpdateBrowse, kUpdatePackage);
     add_folder(ui.dlc, kDlcEdit, kDlcBrowse);
     add_folder(ui.save, kSaveEdit, kSaveBrowse);
-    ui.skip_intro = add(WC_BUTTONW, L"Skip the intro to the title menu (skip_intro=0 in settings.ini brings it back)",
+    ui.skip_intro = add(WC_BUTTONW, L"Skip the intro logos and go straight to the title screen",
                         WS_TABSTOP | BS_OWNERDRAW, rect(kRowLeft + 4, 398, kRowRight - kRowLeft - 8, 30), kSkipIntro);
     // Play Game, Install and Exit, centred under the rule.
     constexpr int kButtonWidth = 156, kButtonGap = 12, kButtonsLeft = (kWidth - 3 * kButtonWidth - 2 * kButtonGap) / 2;
@@ -629,7 +661,7 @@ void create_controls() {
                      rect(kButtonsLeft + kButtonWidth + kButtonGap, kButtonsTop, kButtonWidth, 36), IDOK);
     ui.exit = add(WC_BUTTONW, L"Exit", WS_TABSTOP | BS_OWNERDRAW,
                   rect(kButtonsLeft + 2 * (kButtonWidth + kButtonGap), kButtonsTop, kButtonWidth, 36), IDCANCEL);
-    ui.inputs = {ui.game.edit, ui.game.browse, ui.update.edit, ui.update.browse, ui.dlc.edit, ui.dlc.browse, ui.save.edit, ui.save.browse,
+    ui.inputs = {ui.game.edit, ui.game.pick, ui.game.browse, ui.update.edit, ui.update.pick, ui.update.browse, ui.dlc.edit, ui.dlc.browse, ui.save.edit, ui.save.browse,
                  ui.skip_intro, ui.exit};
 
     // Start from what the last install chose (paths.ini here, else the per-user copy), else an empty
@@ -650,7 +682,7 @@ void create_controls() {
     ui.skip = setup::skip_intro(ui.root, save);
     set_status(setup::ready(ui.root) ? L"The game is set up. Press Play Game, or change the folders and press Install."
                : paths              ? L"This version isn't set up yet. Press Install."
-                                    : L"Choose your game dump (and its update and a DLC folder if you have them), then press Install.");
+                                    : L"Choose the game's PKG or dump folder, then press Install. An update and DLC next to it are found for you.");
     set_busy(false);
 }
 
@@ -658,7 +690,9 @@ LRESULT CALLBACK wnd_proc(HWND wnd, UINT msg, WPARAM wp, LPARAM lp) {
     switch (msg) {
     case WM_COMMAND:
         if (HIWORD(wp) == EN_CHANGE) {
-            validate();
+            // Checked once the typing rests (WM_TIMER).
+            SetTimer(wnd, LOWORD(wp), 400, nullptr);
+            EnableWindow(ui.install, FALSE);
             return 0;
         }
         switch (LOWORD(wp)) {
@@ -677,17 +711,19 @@ LRESULT CALLBACK wnd_proc(HWND wnd, UINT msg, WPARAM wp, LPARAM lp) {
             InvalidateRect(ui.skip_intro, nullptr, FALSE);
             return 0;
         case kGameBrowse:
-            browse(ui.game.edit, L"Select the game folder (the one with eboot.bin)");
-            // shadPS4 keeps the update next to the game as <game>-patch: take it when none is named.
-            if (text_of(ui.update.edit).empty())
-                if (fs::path update = setup::update_beside(text_of(ui.game.edit)); !update.empty())
-                    SetWindowTextW(ui.update.edit, update.c_str());
+            browse(ui.game.edit, L"Select the game folder (the one with eboot.bin, or with the PKG)");
+            return 0;
+        case kGamePackage:
+            browse(ui.game.edit, L"Select the game's package", true);
+            return 0;
+        case kUpdatePackage:
+            browse(ui.update.edit, L"Select the update's package", true);
             return 0;
         case kUpdateBrowse:
             browse(ui.update.edit, L"Select the game's update folder (the patch, with its own eboot.bin)");
             return 0;
         case kDlcBrowse:
-            browse(ui.dlc.edit, L"Select your DLC folder (e.g. shadPS4's addcont)");
+            browse(ui.dlc.edit, L"Select your DLC folder (DLC packages, or e.g. shadPS4's addcont)");
             return 0;
         case kSaveBrowse:
             browse(ui.save.edit, L"Select the save folder");
@@ -722,9 +758,26 @@ LRESULT CALLBACK wnd_proc(HWND wnd, UINT msg, WPARAM wp, LPARAM lp) {
         EndPaint(wnd, &ps);
         return 0;
     }
-    case kMsgLog: {
-        std::unique_ptr<std::wstring> line(reinterpret_cast<std::wstring*>(lp));
-        set_status(*line);
+    case WM_TIMER:
+        KillTimer(wnd, wp);
+        validate();
+        if (wp == kGameEdit && ui.game.ok && !ui.busy)
+            take_companions();
+        return 0;
+    case kMsgStep: {
+        std::unique_ptr<std::wstring> what(reinterpret_cast<std::wstring*>(lp));
+        ui.progress = static_cast<int>(wp);
+        set_status(*what + L"...");
+        return 0;
+    }
+    case WM_DROPFILES: {
+        HDROP dropped = reinterpret_cast<HDROP>(wp);
+        for (UINT i = 0, n = DragQueryFileW(dropped, 0xFFFFFFFF, nullptr, 0); i < n; ++i) {
+            std::wstring path(DragQueryFileW(dropped, i, nullptr, 0), L'\0');
+            DragQueryFileW(dropped, i, path.data(), static_cast<UINT>(path.size()) + 1);
+            drop(path);
+        }
+        DragFinish(dropped);
         return 0;
     }
     case kMsgDone: {
@@ -800,6 +853,7 @@ int run_window(HINSTANCE inst) {
     COLORREF caption = color::Back;
     DwmSetWindowAttribute(ui.wnd, 35 /* DWMWA_CAPTION_COLOR */, &caption, sizeof(caption));
     create_controls();
+    DragAcceptFiles(ui.wnd, TRUE);
     ShowWindow(ui.wnd, SW_SHOW);
     SetFocus(ui.game.edit);
 

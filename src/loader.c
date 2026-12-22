@@ -1069,7 +1069,6 @@ int main(int argc, char **argv) {
     if (!cpu_only) runtime_game_patch(image);
     printf("Entering original x86-64 code at guest offset 0x%" PRIx64 "\n", entry);
     entered_game=1;
-    if (!cpu_only) runtime_intro_start(app0);
     struct { uint64_t argc; const char *argv[GUEST_ARGS+2]; } params = {(uint64_t)guest_argc, {NULL}};
     memcpy(params.argv,guest_argv,sizeof(guest_argv));
     for (int i=1;i<guest_argc;++i) printf("Runtime: game argument %s\n",guest_argv[i]);

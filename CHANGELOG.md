@@ -5,6 +5,18 @@ Each release's section becomes the text of its GitHub release (`tools/release_no
 tagging: a tag without one does not publish. Keep each entry on one line: GitHub shows a line break
 in release text as a break.
 
+## v0.3.1
+
+- **Test build (pre-release).**
+- **PKG support:** the setup now takes a decrypted PKG as it is, so the game no longer has to be extracted first. Choose it with **PKG...** or drop it on the window; an update and DLC PKGs next to it are found by themselves. Extracted folders work as before (**Folder...**). The unpacked game takes about 3 GB in `dump` beside the game. PKGs straight from the PlayStation Store are still encrypted and cannot be opened.
+- **Linux setup window:** the setup on Linux and Steam Deck is now the same window as on Windows, instead of a series of questions. `--terminal` still asks in the terminal.
+- **Internal resolution:** the game itself can be drawn at 1440p or 4K instead of 1080p, for a sharper picture with fewer jagged edges. It is on the settings page's Display tab and applies at once; 1080p stays the default. 4K draws four times the pixels, so it needs a stronger graphics card.
+- **Skip intro, redone:** a start goes straight to the title screen ("Press ANY button"). The logos and the autosave notice are left out, not sped up, and no button is pressed for you.
+- **Screenshots:** F12 now answers with a flash, a soft shutter sound and a small preview with the file's name.
+- The Linux menu entry and the Windows shortcut carry the game's full name, Deception IV: The Nightmare Princess.
+- Fixed: on Linux, a new install kept its shader cache in `~/.local/share/shadPS4` instead of the game's `shaders` folder.
+- Shaders are prepared once more after this update, so the first minutes can stutter a little.
+
 ## v0.3.0
 
 - A full release, with everything from v0.2.6 to v0.2.11: SETTINGS and EXIT GAME on the title menu, button symbols for your controller, the tabbed settings page with mouse support, SMAA, picture, volume and control settings, screenshots, save backups and Recomp Achievements.

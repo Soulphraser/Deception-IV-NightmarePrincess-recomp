@@ -105,6 +105,23 @@ struct Image {
         return backing->image.image;
     }
 
+    /// deception: internal resolution (key internal_resolution). A 1920x1080 render target can have
+    /// backings of 1440 or 2160 lines besides its own; the guest side stays 1920x1080.
+    static constexpr u32 GuestLines = 1080;
+
+    /// deception: whether Runtime::SetBackingLines may give the image a larger backing.
+    bool IsScalable() const {
+        return info.size.width == 1920 && info.size.height == GuestLines && info.size.depth == 1 &&
+               info.resources.levels == 1 && info.resources.layers == 1 && info.num_samples == 1 &&
+               info.guest_samples <= 1 && !info.props.is_block &&
+               !info.props.is_volume && backing && backing->num_samples == 1;
+    }
+
+    /// deception: a size in guest pixels as pixels of the current backing.
+    u32 HostSize(u32 guest) const {
+        return guest * backing->lines / GuestLines;
+    }
+
     vk::DeviceSize GetHostImageSize() const {
         return backing->image.size_bytes;
     }
@@ -187,6 +204,7 @@ public:
         boost::container::small_vector<ImageViewId, 4> image_view_ids;
         u32 last_view = 0; ///< deception: index of the view FindView returned last
         u32 num_samples;
+        u32 lines = GuestLines; ///< deception: height for a 1080-line image (IsScalable)
     };
     std::deque<BackingImage> backing_images;
     boost::container::static_vector<u64, 16> mip_hashes{};

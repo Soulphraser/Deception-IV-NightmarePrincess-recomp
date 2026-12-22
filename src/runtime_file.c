@@ -468,7 +468,6 @@ static int64_t do_pread(int fd,void *buffer,uint64_t size,int64_t offset) {
     ssize_t n=pread(h,buffer,size,offset);
     if (n<(ssize_t)size) n=finish_short_read(fd,h,buffer,size,offset,n);
     runtime_wait_end("file pread",wait_start,"bytes",(long long)size);
-    if (n>0) { const File *f=get(fd); if (f && !strncmp(f->path,"/app0/FILE_PS4/",15)) runtime_intro_archive_read(f->path,(uint64_t)offset,(uint64_t)n); }
     if (file_trace_level()==2) printf("File trace: %.3f pread(fd %d %s, %llu @%lld) -> %lld\n",trace_seconds(),fd,traced_path(fd),(unsigned long long)size,(long long)offset,(long long)n);
     if (n<0) { if (file_trace()) printf("File trace: pread(fd %d %s, %llu @%lld) failed, errno %d\n",fd,traced_path(fd),(unsigned long long)size,(long long)offset,errno); return -errno; }
     __atomic_add_fetch(&reads,1,__ATOMIC_RELAXED); __atomic_add_fetch(&bytes_read,(uint64_t)n,__ATOMIC_RELAXED);

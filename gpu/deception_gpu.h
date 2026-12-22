@@ -49,13 +49,9 @@ void deception_gpu_request_quit(void);
 /* 1 when settings.ini hdr (DECEPTION_HDR) is on: the video out offers BT.2020 PQ when the display
  * has an HDR10 surface, and the game then outputs HDR. Valid once deception_gpu_init returned. */
 int deception_hdr(void);
-/* 1 when settings.ini skip_intro (DECEPTION_SKIP_INTRO, default on) is on: the start is hurried
- * to the title menu (src/runtime_intro.c). Valid once deception_gpu_init
- * returned. */
+/* 1 when settings.ini skip_intro (DECEPTION_SKIP_INTRO, default on) is on: the game starts at its
+ * title screen (src/runtime_game.c, skip_intro). Valid once deception_gpu_init returned. */
 int deception_skip_intro(void);
-/* A vblank rate that overrides the 60 Hz vblank while nonzero (skip_intro's fast logos). */
-void deception_set_vblank_boost(int hz);
-int deception_vblank_boost(void);
 /* sceCommonDialogInitialize ran (runtime_services.c): the upstream dialog libraries check it. */
 void deception_gpu_common_dialog_initialized(void);
 /* Speaker layout for the game's 7.1 audio (settings.ini audio_channels): 0 automatic (the

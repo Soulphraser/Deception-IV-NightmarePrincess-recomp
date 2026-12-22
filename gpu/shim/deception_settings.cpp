@@ -90,6 +90,13 @@ void Set(Values& v, const std::string& key, const std::string& value) {
             if (value == UpscalingKeys[u]) v.upscaling = u;
         }
         if (value == "fsr" || value == "easu") v.upscaling = UpscaleFsr1;
+    } else if (key == "internal_resolution") {
+        // 1080, 1440 or 2160, with or without a p; 4k too.
+        v.internal_resolution = 1080;
+        const int lines = value == "4k" || value == "4K" ? 2160 : std::atoi(std::string(value).c_str());
+        for (const int known : InternalResolutions) {
+            if (lines == known) v.internal_resolution = known;
+        }
     } else if (key == "anti_aliasing") {
         v.anti_aliasing = AntiAliasingOff;
         for (int a = 0; a < AntiAliasingCount; ++a) {
@@ -143,6 +150,7 @@ std::vector<std::pair<std::string, std::string>> DisplayKeys() {
         {"button_icons", std::string(ButtonIconKeys[std::clamp(v.button_icons.load(), 0, ButtonIconsCount - 1)])},
         {"save_backups", v.save_backups ? "1" : "0"},
         {"upscaling", std::string(UpscalingKeys[std::clamp(v.upscaling.load(), 0, UpscalingCount - 1)])},
+        {"internal_resolution", std::to_string(v.internal_resolution.load())},
         {"anti_aliasing", std::string(AntiAliasingKeys[std::clamp(v.anti_aliasing.load(), 0, AntiAliasingCount - 1)])},
         {"anisotropic_filtering", std::to_string(v.anisotropy.load())},
         {"fps_counter", v.fps_counter ? "1" : "0"},
@@ -271,6 +279,7 @@ void Load() {
         {"DECEPTION_BUTTON_ICONS", "button_icons"},
         {"DECEPTION_SAVE_BACKUPS", "save_backups"},
         {"DECEPTION_UPSCALING", "upscaling"},
+        {"DECEPTION_INTERNAL_RESOLUTION", "internal_resolution"},
         {"DECEPTION_ANTI_ALIASING", "anti_aliasing"},
         {"DECEPTION_ANISOTROPIC_FILTERING", "anisotropic_filtering"},
         {"DECEPTION_FPS_COUNTER", "fps_counter"},
@@ -316,10 +325,6 @@ double DisplayRefresh() {
 extern "C" int deception_skip_intro(void) {
     return DeceptionSettings::Get().skip_intro ? 1 : 0;
 }
-
-static std::atomic<int> vblank_boost{0};
-extern "C" void deception_set_vblank_boost(int hz) { vblank_boost.store(hz, std::memory_order_relaxed); }
-extern "C" int deception_vblank_boost(void) { return vblank_boost.load(std::memory_order_relaxed); }
 
 extern "C" int deception_hdr(void) {
     return DeceptionSettings::Get().startup_hdr ? 1 : 0;

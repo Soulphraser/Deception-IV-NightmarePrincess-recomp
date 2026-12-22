@@ -116,11 +116,6 @@ uintptr_t runtime_kernel_resolve(const char *name);
 void runtime_kernel_set_neo_mode(int enabled);
 /* 1 in PS4 Pro mode: set before the guest runs, so the direct memory pool can size itself from it. */
 int runtime_kernel_neo_mode(void);
-/* settings.ini skip_intro (runtime_intro.c): started before the game's code with the game folder;
- * told of reads under /app0/FILE_PS4; asks the pad for Cross while it confirms screens. */
-void runtime_intro_start(const char *app0);
-void runtime_intro_archive_read(const char *guest_path, uint64_t offset, uint64_t size);
-int runtime_intro_cross(void);
 /* Recomp Achievements: the trophies as RecompLauncher achievements (runtime_achievements.c). */
 void runtime_ach_define(int id, int grade, const char *title, const char *detail);
 void runtime_ach_start(void);

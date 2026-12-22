@@ -694,8 +694,7 @@ void VideoOutDriver::SubmitFlipInternal(VideoOutPort* port, s32 index, s64 flip_
 }
 
 void VideoOutDriver::PresentThread(std::stop_token token) {
-    // deception: the vblank is the PS4's 60 Hz, raised for a moment by skip_intro's fast logos:
-    // the period, timer and display lock are redone at a change.
+    // deception: the vblank is the PS4's 60 Hz; the period, timer and display lock are redone at a change.
     std::chrono::nanoseconds vblank_period = EmulatorSettings.GetVblankPeriod();
 
     Common::SetCurrentThreadName("shadPS4:PresentThread");

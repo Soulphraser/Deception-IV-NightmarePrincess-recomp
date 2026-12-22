@@ -87,6 +87,14 @@ public:
     void ClearImage(VideoCore::Image* dst, const VideoCore::SubresourceRange& range,
                     const vk::ClearValue& clear_value);
 
+    /// deception: switches a 1920x1080 image to its backing with that many lines (1080, 1440 or
+    /// 2160), created when missing. With copy_backing the picture is scaled into it.
+    void SetBackingLines(VideoCore::Image* image, u32 lines, bool copy_backing = true);
+
+    /// deception: gives the destination of a whole-image copy the source's backing size, or both
+    /// their own when only one of them can be scaled.
+    void MatchBackingLines(VideoCore::Image* src, VideoCore::Image* dst);
+
     void SetBackingSamples(VideoCore::Image* image, u32 num_samples, bool copy_backing = true);
 
     void AccessBuffer(const VideoCore::Buffer* handle, u64 offset, u64 size,
