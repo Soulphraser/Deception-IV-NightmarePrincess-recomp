@@ -5,6 +5,15 @@ Each release's section becomes the text of its GitHub release (`tools/release_no
 tagging: a tag without one does not publish. Keep each entry on one line: GitHub shows a line break
 in release text as a break.
 
+## v0.2.9
+
+- **Early beta (pre-release).**
+- **Esc** now opens the Display Settings page (F10 still works). Esc no longer acts as Circle in the game; Backspace and `;` still do.
+- The Display Settings page works with the mouse: point at a row, click it to change it (its left arrow goes back a step), scroll on it to step either way, right-click or click outside the panel to close.
+- Holding **Select** or **Start** opens Display Settings after 1.5 seconds instead of 2.
+- **Recomp Achievements:** started from RecompLauncher, the game's trophies are its achievements (unlock toasts, Beaten/Mastered, points), through the Recomp Achievements library. Outside the launcher nothing changes.
+- `recomplauncher.json`: passes the launcher's schema again (the setup step's unsupported `timeout` is gone), names this repository, and lists SMAA under anti-aliasing.
+
 ## v0.2.8
 
 - **Early beta (pre-release).**

@@ -209,6 +209,8 @@ static int32_t mount(int32_t user, const char *title, const DirName *dir, uint32
     pthread_mutex_unlock(&lock);
     printf("Runtime: save data '%s' mounted at %s (%s%s)\n",dir->data,result->point.data,
            exists ? "existing" : "created",(mode & MODE_RDONLY) ? ", read-only" : "");
+    /* A game save read (not the system file): RecompLauncher's Ranked rules want to know. */
+    if (exists && (mode & MODE_RDONLY) && strncmp(dir->data,"system",6)) runtime_ach_save_loaded();
     /* Who reads the save (the title menu's CONTINUE, UPLOAD DATA and DOWNLOAD DATA all do): the
      * first read-only mounts name their guest callers. */
     static int traced;

@@ -87,7 +87,7 @@ deception-saves.exe converts your PS4, PS3 or PS Vita save (decrypted) to this p
 Run deception-setup.exe again to change the game or save folder. After unpacking a newer release
 over this folder, run it once more: it keeps your folders and settings.
 
-In the game: F10, or Select (Share/View) or Start held for two seconds, opens the display settings
+In the game: Esc, or Select (Share/View) or Start held for 1.5 seconds, opens the display settings
 (window, resolution, VSync, sharpening, upscaling,
 anti-aliasing, anisotropic filtering, FPS counter); F4, or Select and Start together, asks to close the game.
 
@@ -116,7 +116,7 @@ shadPS4's <game>-patch and dlc/CUSA02859 folders work as they are. No game files
 Run deception-setup again to change the game or save folder. After unpacking a newer release
 over this folder, run it once more: it keeps your folders and settings.
 
-In the game: F10, or Select (Share/View) or Start held for two seconds, opens the display settings
+In the game: Esc, or Select (Share/View) or Start held for 1.5 seconds, opens the display settings
 (window, resolution, VSync, sharpening, upscaling,
 anti-aliasing, anisotropic filtering, FPS counter); F4, or Select and Start together, asks to close the game.
 
@@ -405,6 +405,11 @@ def main():
         ship(font_license, f'licenses/{font_license.name}')
     # SMAA (anti_aliasing=smaa): its shader and lookup textures are MIT.
     ship(PORT / 'gpu' / 'third_party' / 'smaa' / 'LICENSE.txt', 'licenses/LICENSE-SMAA.txt')
+    # Recomp Achievements (src/runtime_achievements.c) and the MIT parts it is built with.
+    rl_ach = PORT / 'third_party' / 'rl_achievements'
+    ship(rl_ach / 'LICENSE', 'licenses/LICENSE-RecompAchievements.txt')
+    ship(rl_ach / 'third_party' / 'cjson' / 'LICENSE', 'licenses/LICENSE-cJSON.txt')
+    ship(rl_ach / 'third_party' / 'rcheevos' / 'LICENSE', 'licenses/LICENSE-rcheevos.txt')
     shipped += ['release.txt', 'README.txt']
     size = sum((out / name).stat().st_size for name in shipped)
     if LINUX:

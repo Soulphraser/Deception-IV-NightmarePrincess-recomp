@@ -20,6 +20,12 @@ uintptr_t runtime_lookup(const RuntimeExport *table, size_t count, const char *n
 int deception_gpu_text_input_begin(const char *text, const char *prompt) { (void)text; (void)prompt; return 0; }
 int deception_gpu_text_input_poll(char *text, uint64_t size) { (void)text; (void)size; return 0; }
 void deception_gpu_common_dialog_initialized(void) {}
+static int ach_unlocked=-1, ach_defined;
+void runtime_ach_define(int id, int grade, const char *title, const char *detail) { (void)id; (void)grade; (void)title; (void)detail; ach_defined++; }
+void runtime_ach_start(void) {}
+void runtime_ach_earlier(int id) { (void)id; }
+void runtime_ach_unlocked(int id) { ach_unlocked=id; }
+int runtime_ach_quiet(void) { return 0; }
 /* Not the repository's user/ (run.py's save folder: a real trophies.dat there failed the checks). */
 #define MOCK_USER "out/test_services_no_user"
 static char mock_user_dir[512]=MOCK_USER;
@@ -502,6 +508,7 @@ int main(void) {
     /* Verified: unlocking trophy 1 shows decoded name in notification and persists to disk */
     last_toast_title[0]=0;
     assert(trophy_unlock(1,1,1,NULL)==0);
+    assert(ach_unlocked==1 && ach_defined>0); /* RecompLauncher hears of it (runtime_achievements.c) */
     assert(!strcmp(last_toast_title,"Saviour"));
     assert(!strcmp(last_toast_detail,"Rescue a human"));
     assert((trophy_flags[0]&(1u<<1))!=0);

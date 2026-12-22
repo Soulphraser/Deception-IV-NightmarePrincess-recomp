@@ -2,7 +2,7 @@
   "$schema": "https://recomplauncher.com/schema/recomplauncher.json",
   "format": 1,
   "name": "Deception IV: The Nightmare Princess",
-  "repo": "rcostanza/Deception-IV-NightmarePrincess-recomp",
+  "repo": "Soulphraser/Deception-IV-NightmarePrincess-recomp",
   "game": {
     "kind": "folder",
     "label": "Your decrypted dump of the PS4 game (CUSA02859): the folder with eboot.bin, sce_module, sce_sys and FILE_PS4. Keep its update (1.01) next to it as <folder>-patch, as shadPS4 does, and it is used too.",
@@ -14,8 +14,7 @@
   "prepare": {
     "program": ["deception-setup.exe", "deception-setup"],
     "args": ["--game", "{game}", "--progress"],
-    "label": "The game image, built from your dump",
-    "timeout": 600
+    "label": "The game image, built from your dump"
   },
   "config": [
     {
@@ -96,10 +95,11 @@
     },
     {
       "id": "anti_aliasing", "label": "Anti-aliasing",
-      "help": "FXAA smooths jagged edges (menus and text included).",
+      "help": "Smooths jagged edges before the picture is scaled. SMAA is more accurate and blurs less than FXAA. F8 switches them in the game.",
       "choices": [
         { "label": "Off", "set": { "anti_aliasing": "off" } },
-        { "label": "FXAA", "set": { "anti_aliasing": "fxaa" } }
+        { "label": "FXAA", "set": { "anti_aliasing": "fxaa" } },
+        { "label": "SMAA", "set": { "anti_aliasing": "smaa" } }
       ],
       "defaults": { "anti_aliasing": "off" }
     },

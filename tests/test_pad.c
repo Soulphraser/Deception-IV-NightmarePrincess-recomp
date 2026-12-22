@@ -41,7 +41,8 @@ static size_t sources_of(const ButtonMap *map, uint32_t ps) {
 static void test_default_keyboard(void) {
     assert(press1(SDL_SCANCODE_SPACE).buttons==BTN_CROSS);
     assert(press1(SDL_SCANCODE_RETURN).buttons==BTN_CROSS);
-    assert(press1(SDL_SCANCODE_ESCAPE).buttons==BTN_CIRCLE);
+    assert(press1(SDL_SCANCODE_ESCAPE).buttons==0); /* Escape opens Display Settings */
+    assert(press1(SDL_SCANCODE_BACKSPACE).buttons==BTN_CIRCLE);
     assert(press1(SDL_SCANCODE_F).buttons==BTN_SQUARE);
     assert(press1(SDL_SCANCODE_H).buttons==BTN_TRIANGLE);
     assert(press1(SDL_SCANCODE_Q).buttons==BTN_L1 && press1(SDL_SCANCODE_O).buttons==BTN_R1);

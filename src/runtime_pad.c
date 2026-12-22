@@ -7,7 +7,7 @@
  *
  * Keyboard layout, by key position:
  *   WASD left stick, IJKL right stick, arrow keys d-pad (menus),
- *   Space/Enter Cross, Escape/Backspace/; Circle, F Square, H Triangle,
+ *   Space/Enter Cross, Backspace/; Circle (Escape opens Display Settings), F Square, H Triangle,
  *   Q L1, O R1, E L2, U R2 (Page Up/Page Down are L1/R1 too), X L3, M R3,
  *   Tab/P Options, T touchpad click. */
 #define _GNU_SOURCE
@@ -184,7 +184,7 @@ static const ButtonMap key_map={{
     {SDL_SCANCODE_I,RSTICK_UP}, {SDL_SCANCODE_K,RSTICK_DOWN}, {SDL_SCANCODE_J,RSTICK_LEFT}, {SDL_SCANCODE_L,RSTICK_RIGHT},
     {SDL_SCANCODE_UP,BTN_UP}, {SDL_SCANCODE_DOWN,BTN_DOWN}, {SDL_SCANCODE_LEFT,BTN_LEFT}, {SDL_SCANCODE_RIGHT,BTN_RIGHT},
     {SDL_SCANCODE_SPACE,BTN_CROSS}, {SDL_SCANCODE_RETURN,BTN_CROSS}, {SDL_SCANCODE_KP_ENTER,BTN_CROSS},
-    {SDL_SCANCODE_ESCAPE,BTN_CIRCLE}, {SDL_SCANCODE_BACKSPACE,BTN_CIRCLE}, {SDL_SCANCODE_SEMICOLON,BTN_CIRCLE},
+    {SDL_SCANCODE_BACKSPACE,BTN_CIRCLE}, {SDL_SCANCODE_SEMICOLON,BTN_CIRCLE},
     {SDL_SCANCODE_F,BTN_SQUARE}, {SDL_SCANCODE_H,BTN_TRIANGLE},
     {SDL_SCANCODE_Q,BTN_L1}, {SDL_SCANCODE_PAGEUP,BTN_L1}, {SDL_SCANCODE_O,BTN_R1}, {SDL_SCANCODE_PAGEDOWN,BTN_R1},
     {SDL_SCANCODE_E,BTN_L2}, {SDL_SCANCODE_U,BTN_R2}, {SDL_SCANCODE_X,BTN_L3}, {SDL_SCANCODE_M,BTN_R3},
@@ -252,7 +252,7 @@ static void host_read(PadData *d, SDL_Gamepad *g, uint8_t connected_count) {
  * panel, and both down together open the exit prompt. What each presses (the touchpad click,
  * Options) is held back while it is down and played as a MENU_TAP_US tap when it is let go sooner;
  * after a hold or the pair opened a page, or while an overlay has the input, it is dropped. */
-enum { MENU_HOLD_US=2000000, MENU_TAP_US=60000 };
+enum { MENU_HOLD_US=1500000, MENU_TAP_US=60000 };
 typedef struct { SDL_GamepadButton button; const char *name; uint64_t since, tap_until; bool used; } MenuButton;
 static MenuButton menu_buttons[]={{SDL_GAMEPAD_BUTTON_BACK,"Select",0,0,false},{SDL_GAMEPAD_BUTTON_START,"Start",0,0,false}};
 static void menu_buttons_update(PadData *d, SDL_Gamepad *g, uint64_t now) {

@@ -861,10 +861,24 @@ static void trophy_publish(void) {
                                  (int)(trophy_flags[t/32]>>(t%32)&1u));
     }
 }
+/* RecompLauncher's achievements: every trophy defined, the channel started, the trophies the
+ * player already has sent as earlier unlocks (runtime_achievements.c). Lock held. */
+static void trophy_achievements(void) {
+    for (uint32_t i=0;i<trophy_id_count;i++) {
+        const int t=trophy_ids[i];
+        runtime_ach_define(t,trophy_grade(t),trophy_names[t][0] ? trophy_names[t] : "Trophy",trophy_details[t]);
+    }
+    runtime_ach_start();
+    for (uint32_t i=0;i<trophy_id_count;i++) {
+        const int t=trophy_ids[i];
+        if (trophy_flags[t/32]>>(t%32)&1u) runtime_ach_earlier(t);
+    }
+}
 static void trophy_load_once(void) {
     if (trophy_ready) return;
     trophy_load_file();
     trophy_publish();
+    trophy_achievements();
 }
 static void trophy_load_file(void) {
     trophy_ready=1;
@@ -932,6 +946,7 @@ static void trophy_notify(int32_t id) {
     snprintf(detail,sizeof(detail),"%s",trophy_details[id]);
     int has_icon=trophy_icon(id,&png,&png_size);
     pthread_mutex_unlock(&lock);
+    if (id!=0 && runtime_ach_quiet()) return; /* RecompLauncher shows its own toast; the platinum is ours */
     deception_gpu_toast_trophy(id,notice,detail,has_icon ? png : 0,has_icon ? png_size : 0);
 }
 /* On a PlayStation the system grants the platinum (id 0) with the last trophy: 1 when every other
@@ -966,6 +981,7 @@ static ABI int32_t trophy_unlock(int32_t ctx,int32_t handle,int32_t id,int32_t *
     pthread_mutex_unlock(&lock);
     if (already) { printf("Runtime: trophy %d already unlocked\n",id); return TROPHY_ALREADY_UNLOCKED; }
     printf("Runtime: trophy %d unlocked\n",id);
+    runtime_ach_unlocked(id);
     trophy_notify(id);
     if (platinum_now) {
         if (platinum) *platinum=0;

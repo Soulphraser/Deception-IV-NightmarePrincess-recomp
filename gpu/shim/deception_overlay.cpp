@@ -99,11 +99,18 @@ ImTextureData* splash_texture = nullptr;
 std::atomic<int> splash_state{SplashNone}, splash_lit_frames{0};
 std::atomic<s64> splash_since{0}, splash_fade_from{0};
 std::chrono::steady_clock::time_point last_present{};
-// The Display Settings panel (F10, or Select or Start held for 2 s: src/runtime_pad.c). The row and
-// dirty flag are guarded by imgui_mutex; the values live in DeceptionSettings.
+// The Display Settings panel (Esc or F10, or Select or Start held for 1.5 s: src/runtime_pad.c). The
+// row and dirty flag are guarded by imgui_mutex; the values live in DeceptionSettings.
 std::atomic<bool> display_open{false};
 
 int display_row = 0;
+// Where the panel drew its rows (viewport pixels), for the mouse; imgui_mutex held. value_x: where
+// each row's value starts (its left arrow is just before it).
+struct DisplayHit {
+    float x0 = 0, x1 = 0, panel_y0 = 0, panel_y1 = 0, panel_x0 = 0, panel_x1 = 0;
+    float y0[32] = {}, y1[32] = {}, value_x[32] = {};
+    int rows = 0;
+} display_hit;
 bool display_dirty = false;
 // A window size being chosen on the panel: the window takes it once the row has rested for a
 // second (or the panel closes), not at each step. {0, 0} when none.
@@ -701,6 +708,13 @@ void DisplaySettingsBox() {
     const float bx0 = x0 + pad + 30.0f * px, bx1 = x1 - pad - 30.0f * px;
     float y = top + pad + head;
     std::string help;
+    display_hit.x0 = bx0 - o.x;
+    display_hit.x1 = bx1 - o.x;
+    display_hit.panel_x0 = x0 - o.x;
+    display_hit.panel_x1 = x1 - o.x;
+    display_hit.panel_y0 = top - o.y;
+    display_hit.panel_y1 = top + panel_h - o.y;
+    display_hit.rows = std::min<int>(RowCount, 32);
     for (int row = 0; row < RowCount; ++row) {
         const DisplayRowText text = DisplayRowAt(row);
         const bool focus = row == display_row;
@@ -712,6 +726,11 @@ void DisplaySettingsBox() {
         const float vw = TextWidth(text_font, value, text.value.c_str());
         const float value_x = bx1 - inset - 34.0f * px - vw;
         PageText(dl, text_font, value, ImVec2(value_x, mid - value * 0.55f), text.value.c_str(), ink);
+        if (row < 32) {
+            display_hit.y0[row] = y - o.y;
+            display_hit.y1[row] = y + row_h - o.y;
+            display_hit.value_x[row] = value_x - o.x;
+        }
         if (focus && text.changes) {
             const float chevron = row_h * 0.34f, stroke = 2.5f * px;
             Chevron(dl, ImVec2(value_x - 24.0f * px, mid), chevron, -1, PageInk::GoldHi, stroke);
@@ -722,7 +741,8 @@ void DisplaySettingsBox() {
     }
 
     const Hint hints[3] = {{Button::UpDown, "Choose"}, {Button::LeftRight, "Change"}, {Button::Circle, "Back"}};
-    PageFooter(dl, o, size, px, help, hints, 3, "Keyboard: arrow keys, Enter, Esc or F10");
+    PageFooter(dl, o, size, px, help, hints, 3,
+               "Keyboard: arrow keys, Enter, Esc. Mouse: click or scroll a row, right-click to go back");
     ImGui::End();
     ImGui::PopStyleVar();
 }
@@ -1162,11 +1182,56 @@ bool HandleTrophyEvent(const SDL_Event& event) {
     return true;
 }
 
-// The panel takes every key and button while it is open (the game sees neutral input).
+// A mouse position in the window (SDL's points) as the overlay's viewport pixels.
+ImVec2 MouseInViewport(SDL_WindowID id, float x, float y) {
+    int w = 0, h = 0;
+    SDL_Window* window = SDL_GetWindowFromID(id);
+    const ImVec2 size = ImGui::GetMainViewport()->Size;
+    if (!window || !SDL_GetWindowSize(window, &w, &h) || w <= 0 || h <= 0) return ImVec2(x, y);
+    return ImVec2(x * size.x / float(w), y * size.y / float(h));
+}
+// The panel's row under a mouse position (viewport pixels), or -1.
+int DisplayRowUnder(ImVec2 at) {
+    if (at.x < display_hit.x0 || at.x > display_hit.x1) return -1;
+    for (int row = 0; row < display_hit.rows; ++row) {
+        if (at.y >= display_hit.y0[row] && at.y < display_hit.y1[row]) return row;
+    }
+    return -1;
+}
+
+// The panel takes every key, button and mouse event while it is open (the game sees neutral input).
+// The mouse points at a row; a left click changes it (on its left arrow, back a step), the wheel
+// steps it either way, a right click or a click outside the panel closes it.
 bool HandleDisplayEvent(const SDL_Event& event) {
     int move = 0, change = 0;
     bool close = false;
-    if (event.type == SDL_EVENT_KEY_DOWN) {
+    if (event.type == SDL_EVENT_MOUSE_MOTION) {
+        const int row = DisplayRowUnder(MouseInViewport(event.motion.windowID, event.motion.x, event.motion.y));
+        if (row >= 0 && DisplayRowAt(row).enabled) display_row = row;
+        return true;
+    } else if (event.type == SDL_EVENT_MOUSE_BUTTON_DOWN) {
+        const ImVec2 at = MouseInViewport(event.button.windowID, event.button.x, event.button.y);
+        const int row = DisplayRowUnder(at);
+        const bool in_panel = at.x >= display_hit.panel_x0 && at.x <= display_hit.panel_x1 &&
+                              at.y >= display_hit.panel_y0 && at.y <= display_hit.panel_y1;
+        if (event.button.button == SDL_BUTTON_RIGHT || (event.button.button == SDL_BUTTON_LEFT && !in_panel)) {
+            close = true;
+        } else if (event.button.button == SDL_BUTTON_LEFT && row >= 0 && DisplayRowAt(row).enabled) {
+            display_row = row;
+            const float arrow = (display_hit.y1[row] - display_hit.y0[row]) * 1.2f;
+            change = at.x < display_hit.value_x[row] && at.x >= display_hit.value_x[row] - arrow ? -1 : 1;
+        }
+    } else if (event.type == SDL_EVENT_MOUSE_WHEEL) {
+        float mx = 0, my = 0;
+        SDL_GetMouseState(&mx, &my);
+        const int row = DisplayRowUnder(MouseInViewport(event.wheel.windowID, mx, my));
+        if (row >= 0 && DisplayRowAt(row).enabled && event.wheel.y != 0.0f) {
+            display_row = row;
+            change = event.wheel.y > 0.0f ? 1 : -1;
+        }
+    } else if (event.type == SDL_EVENT_MOUSE_BUTTON_UP) {
+        return true;
+    } else if (event.type == SDL_EVENT_KEY_DOWN) {
         const SDL_Keycode key = event.key.key;
         move = key == SDLK_UP || key == SDLK_W ? -1 : key == SDLK_DOWN || key == SDLK_S ? 1 : 0;
         change = key == SDLK_LEFT || key == SDLK_A ? -1
@@ -1602,7 +1667,9 @@ bool HandleEvent(const SDL_Event& event) {
     if (exit_open) {
         return HandleExitEvent(event);
     }
-    if (event.type == SDL_EVENT_KEY_DOWN && event.key.key == SDLK_F10 && !event.key.repeat && !text_entry_active) {
+    // Esc opens the Display Settings page (F10 too, as before); Esc, Backspace or a right click close it.
+    if (event.type == SDL_EVENT_KEY_DOWN && (event.key.key == SDLK_ESCAPE || event.key.key == SDLK_F10) &&
+        !event.key.repeat && !text_entry_active) {
         display_row = 0;
         display_open = true;
         return true;

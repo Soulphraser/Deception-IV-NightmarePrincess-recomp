@@ -126,6 +126,13 @@ void runtime_intro_file_opened(const char *guest);
 void runtime_intro_online_check(void);
 void runtime_intro_online_done(void);
 int runtime_intro_circle(void);
+/* Recomp Achievements: the trophies as RecompLauncher achievements (runtime_achievements.c). */
+void runtime_ach_define(int id, int grade, const char *title, const char *detail);
+void runtime_ach_start(void);
+void runtime_ach_earlier(int id);
+void runtime_ach_unlocked(int id);
+int runtime_ach_quiet(void);
+void runtime_ach_save_loaded(void);
 uintptr_t runtime_file_resolve(const char *name);
 uintptr_t runtime_services_resolve(const char *name);
 /* Offline networking (POSIX sockets, libSceHttp extras), PSN libraries and their dialogs, and

@@ -186,6 +186,18 @@ file(GLOB DECEPTION_ATRAC9 CONFIGURE_DEPENDS ../third_party/LibAtrac9/C/src/*.c)
 add_library(atrac9 STATIC ${DECEPTION_ATRAC9})
 target_compile_options(atrac9 PRIVATE -w)
 set_target_properties(atrac9 PROPERTIES C_STANDARD 99 INTERPROCEDURAL_OPTIMIZATION OFF)
+# Recomp Achievements (RecompLauncher's achievements; src/runtime_achievements.c): rl-achievements
+# by Ripalda, used under this project's GPL (its license's open-source clause), with cJSON and
+# rcheevos (MIT). Native trophies only: no RetroAchievements part.
+set(RL_ACH ../third_party/rl_achievements)
+file(GLOB RL_ACH_RCHEEVOS CONFIGURE_DEPENDS ${RL_ACH}/third_party/rcheevos/src/runtime/*.c ${RL_ACH}/third_party/rcheevos/src/util/*.c)
+add_library(rl_achievements STATIC ${RL_ACH}/src/rl_achievements.c ${RL_ACH}/src/rl_ra.c ${RL_ACH}/src/rl_ra_http.c
+    ${RL_ACH}/third_party/cjson/cJSON.c ${RL_ACH_RCHEEVOS})
+target_include_directories(rl_achievements PUBLIC ${RL_ACH}/include
+    PRIVATE ${RL_ACH}/third_party/rcheevos/include ${RL_ACH}/third_party/rcheevos/src ${RL_ACH}/third_party/cjson)
+target_compile_definitions(rl_achievements PRIVATE RC_DISABLE_LUA)
+target_compile_options(rl_achievements PRIVATE -w)
+set_target_properties(rl_achievements PROPERTIES C_STANDARD 99 INTERPROCEDURAL_OPTIMIZATION OFF)
 # isa_emulate runs inside guest code: no XMM/YMM.
 set_source_files_properties(../src/isa_emulate.c PROPERTIES COMPILE_OPTIONS "-mgeneral-regs-only")
 add_executable(deception ../src/loader.c ${DECEPTION_RUNTIME} ${DECEPTION_COMPAT} ../src/cpu_check.c
@@ -193,7 +205,7 @@ add_executable(deception ../src/loader.c ${DECEPTION_RUNTIME} ${DECEPTION_COMPAT
 set_target_properties(deception PROPERTIES C_STANDARD 11 C_EXTENSIONS OFF)
 target_compile_options(deception PRIVATE $<$<COMPILE_LANGUAGE:C>:-Wall -Wextra -Werror>)
 target_include_directories(deception PRIVATE .. ../src)
-target_link_libraries(deception PRIVATE deception_gpu atrac9 -pthread)
+target_link_libraries(deception PRIVATE deception_gpu atrac9 rl_achievements -pthread)
 if (WIN32)
     enable_language(RC)
     target_sources(deception PRIVATE ../res/deception.rc)
