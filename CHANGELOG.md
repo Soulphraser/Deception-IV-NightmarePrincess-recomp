@@ -5,6 +5,11 @@ Each release's section becomes the text of its GitHub release (`tools/release_no
 tagging: a tag without one does not publish. Keep each entry on one line: GitHub shows a line break
 in release text as a break.
 
+## v0.2.10
+
+- **Early beta (pre-release).**
+- Fixed: changing VSync several times in a row on the Display Settings page (quickest with the mouse wheel) could crash the game ("Device lost during submit", exit code 23). The page now shows the new choice at once and hands it to the screen once the row has rested for a second, or when the page closes, as it already did for the window size.
+
 ## v0.2.9
 
 - **Early beta (pre-release).**

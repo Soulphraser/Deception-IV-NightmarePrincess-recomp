@@ -116,6 +116,10 @@ bool display_dirty = false;
 // second (or the panel closes), not at each step. {0, 0} when none.
 std::pair<int, int> pending_resolution{0, 0};
 std::chrono::steady_clock::time_point pending_since{};
+// The same for VSync (0 on, 1 off, 2 off with tearing; -1 none): each change rebuilds the swapchain,
+// and many of them in quick succession (the mouse wheel over the row) lost the GPU device.
+int pending_vsync = -1;
+std::chrono::steady_clock::time_point pending_vsync_since{};
 constexpr auto kResolutionSettle = std::chrono::seconds(1);
 // The exit prompt (F4, or Select+Start: src/runtime_pad.c); its focus (0 No, 1 Yes) is
 // guarded by imgui_mutex.
@@ -332,6 +336,13 @@ std::pair<int, int> ShownResolution() {
 // imgui_mutex held: hands the chosen window size to the window (which follows window_width and
 // window_height) once it has rested for kResolutionSettle, or at once with `now`.
 void SettleResolution(bool now) {
+    if (pending_vsync >= 0 &&
+        (now || std::chrono::steady_clock::now() - pending_vsync_since >= kResolutionSettle)) {
+        auto& s = DeceptionSettings::Get();
+        s.vsync = pending_vsync == 0;
+        s.tearing = pending_vsync == 2;
+        pending_vsync = -1;
+    }
     if (!pending_resolution.first ||
         (!now && std::chrono::steady_clock::now() - pending_since < kResolutionSettle)) {
         return;
@@ -378,11 +389,10 @@ void ChangeDisplayRow(int row, int delta) {
         s.monitor = at == 0 ? G::PrimaryMonitor : s.monitors[at - 1];
         break;
     }
-    case RowVsync: { // On, Off, Off with tearing
-        const int at = (s.vsync ? 0 : s.tearing ? 2 : 1) + delta;
-        const int next = (at + 3) % 3;
-        s.vsync = next == 0;
-        s.tearing = next == 2;
+    case RowVsync: { // On, Off, Off with tearing; the swapchain takes it once the row rests
+        const int shown = pending_vsync >= 0 ? pending_vsync : s.vsync ? 0 : s.tearing ? 2 : 1;
+        pending_vsync = (shown + delta + 3) % 3;
+        pending_vsync_since = std::chrono::steady_clock::now();
         break;
     }
     case RowSharpen: s.sharpening = !s.sharpening; break;
@@ -459,11 +469,13 @@ DisplayRowText DisplayRowAt(int row) {
         }
         return {"Monitor", name, "The display the game window is on."};
     }
-    case RowVsync:
-        return {"VSync", s.vsync ? "On" : s.tearing ? "Off, tearing allowed" : "Off",
+    case RowVsync: {
+        const int shown = pending_vsync >= 0 ? pending_vsync : s.vsync ? 0 : s.tearing ? 2 : 1;
+        return {"VSync", shown == 0 ? "On" : shown == 2 ? "Off, tearing allowed" : "Off",
                 "On waits for the monitor: no tearing, slightly more input delay. Off shows the newest frame "
                 "at each refresh, still without tearing. Off, tearing allowed shows each frame at once: the "
                 "least delay."};
+    }
     case RowSharpen:
         return {"Sharpening", s.sharpening ? "On" : "Off",
                 "AMD FSR 1 RCAS sharpening of the picture at the window's size: crisper edges and detail, "
