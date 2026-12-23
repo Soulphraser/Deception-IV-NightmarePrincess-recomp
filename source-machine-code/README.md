@@ -85,6 +85,8 @@ are 0x40000000 higher. "60" says what the 60 FPS mode does with it (`src/runtime
 
 | Address | What it is |
 | --- | --- |
+| 0x27c720, 0x288be0 | what of each model is drawn: marks at model +0x220 (+0xc0 the other frame): 4 out of view, 0x40 casts no shadow, 0x10 too small; then the lists to draw from, of 60 models. A model is linked at +0x730, the first at *0xbc05b8 +0x9408 |
+| 0x433cf0 | whether a model's shadow can reach the picture; the light (*0xbc0988 +0x38) has its direction at +0x390 |
 | 0x2936f0 | the last pass over the scene; its values are in the block *0xbc0980: +0x30 its own FXAA (contrast needed, least contrast needed, sharpness, reach), which `finish_step` turns off while the settings' FXAA or SMAA is on |
 | 0x39ad10 | makes the render targets, 1920x1080 |
 | 4096x4096 pass | the shadows. The light's box is fitted to what the camera sees and the game cuts off what stands out of its front; the runner does not (`vk_pipeline_cache.cpp`), so pillars keep their whole shadow |

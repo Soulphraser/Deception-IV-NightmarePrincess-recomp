@@ -151,6 +151,19 @@ static void skip_carry_over(unsigned char *image) {
     write_code(image+ASK,answer_no,sizeof(answer_no));
 }
 
+/* 0x27c720 marks each model (a character is several: body, head, weapon) as left out of the picture (4) and of
+ * the shadows (0x40, which 0x288be0 goes by). It left out the shadow of what the camera does not see, so with a
+ * low light the shadow of someone behind or beside the camera vanished from the floor in front of it, or lost
+ * its head. Without that jump only what is too far away is left out here, and the light's own test (0x433cf0)
+ * still leaves out what cannot reach the picture. DECEPTION_CUT_SHADOWS=1 keeps the game's way. */
+static void whole_shadows(unsigned char *image) {
+    enum { OUT=0x27d164 };
+    static const unsigned char original[]={0x85,0xc0,0x75,0x28}; /* test eax,eax; jne: out of view */
+    if (getenv("DECEPTION_CUT_SHADOWS")) return;
+    if (memcmp(image+OUT,original,sizeof(original))) { puts("Shadows: not the code this runner knows; they go with who casts them"); return; }
+    write_code(image+OUT+2,"\x90\x90",2);
+}
+
 /* ---- The game's pace: what keeps to 30 steps a second when the game runs at 60, and the log lines
  * that show it. The hooks are in place at 30 too, where they only count, so that a log of each can be
  * laid side by side. */
@@ -713,6 +726,7 @@ void runtime_game_patch(unsigned char *image) {
     game_image=image;
     title_entries(image);
     skip_intro(image);
+    whole_shadows(image);
     skip_carry_over(image);
     sixty_fps(image);
     poke(image);
