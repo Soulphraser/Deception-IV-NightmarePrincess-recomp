@@ -991,6 +991,13 @@ bool PipelineCache::RefreshGraphicsKey(PipelineSelection& sel) {
                              : AmdGpu::DepthBuffer::StencilFormat::Invalid;
     key.depth_clamp_enable = !regs.depth_render_override.disable_viewport_clamp;
     key.depth_clip_enable = regs.clipper_control.ZclipEnable();
+    // deception: the 4096x4096 shadow maps. The game fits the light's box to what the camera sees and
+    // has what stands out of its front cut off, so that from some angles the tops of pillars had no
+    // shadow. Not cut, they lie flat on the box's front and cast it (the depth is clamped).
+    if (db_enabled && key.depth_clamp_enable && regs.viewports[0].xscale == 2048.0f &&
+        std::getenv("DECEPTION_CUT_SHADOWS") == nullptr) {
+        key.depth_clip_enable = false;
+    }
     key.clip_space = regs.clipper_control.clip_space;
     key.provoking_vtx_last = regs.polygon_control.provoking_vtx_last;
     key.prim_type = regs.primitive_type;

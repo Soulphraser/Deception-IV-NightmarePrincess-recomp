@@ -49,6 +49,7 @@
 DECEPTION_EMBED(deception_font_ttf, DECEPTION_FONT_PATH)
 DECEPTION_EMBED(deception_title_font_ttf, DECEPTION_TITLE_FONT_PATH)
 DECEPTION_EMBED(deception_text_font_ttf, DECEPTION_TEXT_FONT_PATH)
+extern "C" int runtime_recorder_save(void); // src/runtime_recorder.c
 extern "C" const unsigned char deception_font_ttf[], deception_font_ttf_end[];
 extern "C" const unsigned char deception_title_font_ttf[], deception_title_font_ttf_end[];
 extern "C" const unsigned char deception_text_font_ttf[], deception_text_font_ttf_end[];
@@ -2160,6 +2161,12 @@ bool HandleEvent(const SDL_Event& event) {
     }
     // F12 saves the game's picture, without the overlay, to the save folder's screenshots.
     if (event.type == SDL_EVENT_KEY_DOWN && event.key.key == SDLK_F12 && !event.key.repeat) {
+        VideoCore::RequestScreenshot(VideoCore::ScreenshotRequest::GameOnly);
+        return true;
+    }
+    // F9, in a test build: the recorder's last 30 seconds go to the log folder, with a screenshot.
+    if (event.type == SDL_EVENT_KEY_DOWN && event.key.key == SDLK_F9 && !event.key.repeat && !text_entry_active &&
+        runtime_recorder_save()) {
         VideoCore::RequestScreenshot(VideoCore::ScreenshotRequest::GameOnly);
         return true;
     }

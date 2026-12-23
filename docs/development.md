@@ -104,15 +104,29 @@ Much of the game counts plain frames, whatever the mode. `pace_hooks` keeps that
   tables at 0xb49960 and on) drive characters' actions with their footsteps (0x3770), story scenes (0x150660)
   and every trap, door and stage machine (0x110190). Each runs every second frame. Traps have to be drawn on
   the others too, so they then take the path they take in the pause menu.
-- The menus and the HUD are Flash movies of 30 frames a second (0x223c50). They advance a whole frame every
-  second time: a movie whose frame has not changed counts as finished.
+  A trap paused anyway is left alone there (it would pull whom it holds to and fro), and a trap that has just hit
+  someone counts as holding them until its next turn (0x11d090): else they break free and the combo ends.
+- The menus and the HUD are screens (0x36dc60) of Flash movies of 30 frames a second (0x223c50). A screen's
+  update counts frames itself, so it runs every second frame with a step of 1/30 s, and a button pressed in
+  between counts for the next. Only the marks on characters run at every frame. A movie advanced from elsewhere
+  takes a whole frame every second time: one whose frame has not changed counts as finished.
 - The enemies' decisions take whole frames (0x2c22f0): 1 and 0 in turn.
+- The camera's moves (Devil's Eye), fades and what closes in on a target by a part a frame are constants, in the
+  table of `sixty_fps`: half the step, or 1-sqrt(1-part).
 
 The hooks are there at 30 as well, where they only count. In a battle the log has the room (`Room:`), each
 trap, door or machine as it changes state and how long the last one took (`Trap:`), and once a minute the steps
 a second of traps, characters and menus and the time between footsteps (`Speed:`, with a warning when one is
 too fast). The same scene played at 30 and at 60 should give the same times. `DECEPTION_TRACE_ENTRY=<offset>:<size>`
-logs each call of a function with the game's frame number.
+logs each call of a function with the game's frame number, and `DECEPTION_PACE_OFF` (bits, see the source) lets
+one of the above run at every frame, to see what it does.
+
+**The recorder** (src/runtime_recorder.c) keeps the last 30 seconds of the game frame by frame: room, characters,
+traps, screens, camera, buttons and which steps ran. F9 writes them to `<save>/log/recording-<time>.txt` with a
+screenshot. It marks a character that jumps to and fro, which also makes a `Recorder: WARNING` in the log. It is
+on in the test builds of the `60fps` branch (or with `DECEPTION_RECORDER=1`), never in a release.
+
+[source-machine-code](../source-machine-code/README.md) lists what is known of the game's functions and data.
 
 ## Render resolution and aspect ratio
 

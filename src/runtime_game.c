@@ -156,7 +156,7 @@ static void skip_carry_over(unsigned char *image) {
  * laid side by side. */
 static unsigned char *game_image;
 static int game_sixty;
-static unsigned pace_off; /* DECEPTION_PACE_OFF: bits of the steps below that are to run at every frame (development) */
+static unsigned pace_off; /* DECEPTION_PACE_OFF: bits of the steps below (1 the enemies' decisions, 2 traps, 4 movies, 8 screens) that are to run at every frame (development) */
 static int32_t game_frame(void) { int32_t n; memcpy(&n,game_image+0xab5168,4); return n; } /* frames run so far */
 static double seconds_now(void) {
     struct timespec t;
@@ -171,21 +171,32 @@ static const char *log_time(void) {
     return text;
 }
 
+static unsigned char *traps_now; /* the traps' manager and the frame of its last turn, for the recorder */
+static int32_t traps_now_frame;
+static int traps_off; /* this frame is one they are left out of */
+
 /* Of the steps something takes once a frame, true for those to leave out: at 60 every second one. */
 static int off_frame(const void *thing) {
-    static struct { const void *thing; int32_t frame; } taken[1024]; /* by address; the frame of its last step */
+    enum { SETS=512, WAYS=4 };
+    static struct { const void *thing; int32_t frame; } taken[SETS][WAYS]; /* by address; the frame of its last step */
     if (!game_sixty) return 0;
     const int32_t frame=game_frame();
-    const size_t slot=((uintptr_t)thing>>4)%(sizeof(taken)/sizeof(*taken));
-    if (taken[slot].thing==thing && frame-taken[slot].frame==1) return 1;
-    taken[slot].thing=thing;
-    taken[slot].frame=frame;
+    const uintptr_t at=(uintptr_t)thing;
+    const size_t set=(at^at>>4^at>>13)%SETS;
+    int way=0;
+    for (int i=0;i<WAYS;++i) {
+        if (taken[set][i].thing==thing) { way=i; break; }
+        if (taken[set][i].frame<taken[set][way].frame) way=i;
+    }
+    if (taken[set][way].thing==thing && frame-taken[set][way].frame==1) return 1;
+    taken[set][way].thing=thing;
+    taken[set][way].frame=frame;
     return 0;
 }
 
 static struct pace {
     double since; int32_t since_frame;
-    unsigned trap_calls, trap_steps, movie_calls, movie_steps, script_calls, script_steps, steps;
+    unsigned trap_calls, trap_steps, movie_calls, movie_steps, screen_calls, screen_steps, script_calls, script_steps, steps;
     double step_gaps; unsigned gaps;
 } pace;
 
@@ -195,6 +206,51 @@ static struct pace {
  * the HP bar's shake started over for ever. So a movie advances a whole frame every second time, and what
  * the last advance found stands in between. A movie just sent to another frame (`before` -1) advances at
  * once, as at 30. */
+/* 0x36dc60, once a frame: each screen's update, which counts frames of its own too (how long a line of the
+ * combo display stays, how fast a long text scrolls). So all of a screen's update runs every second frame, with
+ * the 1/30 s the game gives it. The marks on characters (0x191e60) count nothing and are to follow the
+ * camera: they run at every frame. A button pressed on a frame left out (the pad's edges, 0xbcae58 on: pressed,
+ * pressed or repeated, let go) counts for the next. */
+static ABI void (*screens_original)(void *);
+static ABI void screens_step(unsigned char *screens) {
+    enum { EDGES=0xbcae58, MARKS=0x191e60, UPDATE=0x36d2b0 };
+    static uint32_t missed[3];
+    static const char one;
+    const int off=!(pace_off&8) && off_frame(&one);
+    runtime_recorder_frame(game_image,game_frame()-traps_now_frame<=1 ? traps_now : NULL,screens,!traps_off,!off);
+    if (!game_sixty || pace_off&8) { screens_original(screens); return; }
+    ++pace.screen_calls;
+    pace.screen_steps+=!off;
+    uint32_t now[3], both[3];
+    memcpy(now,game_image+EDGES,sizeof(now));
+    for (int i=0;i<3;++i) { both[i]=now[i]|missed[i]; missed[i]=off ? now[i] : 0; }
+    if (!off) memcpy(game_image+EDGES,both,sizeof(both));
+    /* The list may grow as a screen opens another. */
+    for (uint64_t i=0;;++i) {
+        uint64_t count; unsigned char *entries, *screen;
+        memcpy(&count,screens+0x78,8);
+        memcpy(&entries,screens+0x88,8);
+        if (i>=count) break;
+        memcpy(&screen,entries+16*i+8,8);
+        if (!screen) continue;
+        void *const *table;
+        int32_t ready, waiting, open, begun;
+        memcpy(&table,screen,8);
+        memcpy(&begun,screen+0x18,4); memcpy(&open,screen+0x1c,4);
+        memcpy(&ready,screen+0x28,4); memcpy(&waiting,screen+0x30,4);
+        const int marks=table[2]==(void *)(game_image+MARKS);
+        if (off && !marks) continue;
+        if (marks || !open || (!ready && !waiting)) { ((ABI void (*)(void *))(uintptr_t)(game_image+UPDATE))(screen); continue; }
+        if (!begun) { /* as 0x36d2b0 does, but for the time */
+            begun=1;
+            ((ABI void (*)(void *))(uintptr_t)table[9])(screen);
+            memcpy(screen+0x18,&begun,4);
+        }
+        ((ABI void (*)(void *,float))(uintptr_t)table[2])(screen,1/30.0f);
+    }
+    if (!off) memcpy(game_image+EDGES,now,sizeof(now));
+}
+
 struct ui_movie { void *movie; int32_t playing, unused, before, after; };
 static ABI void ui_advance(struct ui_movie *m, float seconds) {
     if (!m->movie) return;
@@ -248,6 +304,19 @@ static ABI void ai_step(float frames) {
     ai_original(!(pace_off&1) && frames>=1 && off_frame(&ai) ? 0 : frames);
 }
 
+/* 0x305e0, what is in effect on the player for a number of frames. */
+static ABI void (*effects_original)(void *);
+static ABI void effects_step(void *effects) { if (!off_frame(effects)) effects_original(effects); }
+
+/* 0xd1a80, the captions at a scene's start: their frame (+0x60) goes up by one at each call. */
+static ABI void (*caption_original)(unsigned char *, void *);
+static ABI void caption_step(unsigned char *caption, void *with) {
+    int32_t frame;
+    memcpy(&frame,caption+0x60,4);
+    if (frame>0 && off_frame(caption)) { --frame; memcpy(caption+0x60,&frame,4); }
+    caption_original(caption,with);
+}
+
 /* "Gimmick_Single_Door" for a trap's number: that gives its script's (0x7332a0), that a file's (0x731280,
  * without the numbers 200 to 258), and that the file's path (0xb76bd0). */
 static const char *script_name(int32_t id) {
@@ -275,6 +344,8 @@ static const char *script_name(int32_t id) {
     }
     return name;
 }
+
+const char *runtime_game_trap_name(int32_t id) { return script_name(id); }
 
 /* The log's lines on a battle: the room the player is in, each trap, door and machine as it goes from one
  * state to the next and how long that took, and once a minute how fast everything ran. */
@@ -319,7 +390,8 @@ static void log_battle(const unsigned char *traps) {
         if (passed<90) {
             const double fps=(frame-pace.since_frame)/passed;
             const double traps_a_second=pace.trap_calls ? fps*pace.trap_steps/pace.trap_calls : 0;
-            const double movies=pace.movie_calls ? fps*pace.movie_steps/pace.movie_calls : 0;
+            const double screens=pace.screen_calls ? fps*pace.screen_steps/pace.screen_calls : fps; /* with its movies' share of it: */
+            const double movies=pace.movie_calls ? screens*pace.movie_steps/pace.movie_calls : 0;
             const double scripts=pace.script_calls ? fps*pace.script_steps/pace.script_calls : 0;
             printf("%s Speed: %.1f FPS; steps a second: traps and doors %.1f, characters %.1f, menus and HUD %.1f (30 is right); "
                    "%u footsteps, one every %.2f s\n",log_time(),fps,traps_a_second,scripts,movies,pace.steps,pace.gaps ? pace.step_gaps/pace.gaps : 0);
@@ -337,7 +409,6 @@ static void log_battle(const unsigned char *traps) {
  * while a special scene stops the rest. One that is paused anyway (the pause menu, or the close-up of a
  * trap that has caught someone) is left alone: the first bit also has it pull whom it holds into place, which
  * a paused one does not, and they would jump to and fro. The buttons pressed on a frame left out count for the next. */
-static int traps_off;
 static void hold_traps(unsigned char *manager, void (*pass)(unsigned char *manager)) {
     static struct { unsigned char *trap; uint32_t serial, flags; } held[512];
     unsigned char *list, *trap=NULL;
@@ -376,6 +447,8 @@ static ABI void traps_step(void *traps) {
     uint32_t pressed;
     unsigned char *const buttons=game_image+0xbcae58;
     traps_off=!(pace_off&2) && off_frame(&one);
+    traps_now=traps;
+    traps_now_frame=game_frame();
     ++pace.trap_calls;
     memcpy(&pressed,buttons,4);
     if (traps_off) { missed=pressed; hold_traps(traps,draw_traps); return; }
@@ -442,6 +515,9 @@ static int pace_hooks(unsigned char *image) {
         {0x1d41f0,6,{0x55,0x41,0x57,0x41,0x56,0x53}},
         {0xd9bf0,8,{0x55,0x48,0x89,0xe5,0x41,0x57,0x41,0x56}},
         {0x11d090,7,{0x48,0x81,0xc7,0x78,0x4d,0x00,0x00}},
+        {0x36dc60,8,{0x55,0x48,0x89,0xe5,0x41,0x57,0x41,0x56}},
+        {0x305e0,8,{0x55,0x48,0x89,0xe5,0x41,0x57,0x41,0x56}},
+        {0xd1a80,8,{0x55,0x48,0x89,0xe5,0x41,0x57,0x41,0x56}},
         {0x223c50,15,{0x55,0x48,0x89,0xe5,0x53,0x50,0x48,0x89,0xfb,0x48,0x8b,0x3b,0x48,0x85,0xff}},
     };
     for (size_t i=0;i<sizeof(known)/sizeof(*known);++i) if (memcmp(image+known[i].at,known[i].code,known[i].size)) return 0;
@@ -457,8 +533,11 @@ static int pace_hooks(unsigned char *image) {
     HOOK(5,portrait_original,portrait_step);
     HOOK(6,footstep_original,footstep);
     HOOK(7,holds_original,trap_holds);
+    HOOK(8,screens_original,screens_step);
+    HOOK(9,effects_original,effects_step);
+    HOOK(10,caption_original,caption_step);
 #undef HOOK
-    hook(&stubs,image+known[8].at,known[8].size,(uintptr_t)ui_advance);
+    hook(&stubs,image+known[11].at,known[11].size,(uintptr_t)ui_advance);
     return 1;
 }
 
@@ -498,6 +577,25 @@ static void sixty_fps(unsigned char *image) {
         {0x8819e0,16,{0x89,0x88,0x08,0x3d,0x89,0x88,0x08,0x3d,0x89,0x88,0x08,0x3d,0x89,0x88,0x08,0x3d},{0x89,0x88,0x88,0x3c,0x89,0x88,0x88,0x3c,0x89,0x88,0x88,0x3c,0x89,0x88,0x88,0x3c}},
         {0x8819f0,16,{0x89,0x88,0x08,0x3d,0x89,0x88,0x08,0x3d,0x89,0x88,0x08,0x3d,0x89,0x88,0x08,0x3d},{0x89,0x88,0x88,0x3c,0x89,0x88,0x88,0x3c,0x89,0x88,0x88,0x3c,0x89,0x88,0x88,0x3c}},
         {0x8925f0,16,{0x89,0x88,0x08,0x3d,0x89,0x88,0x08,0x3d,0x89,0x88,0x08,0x3d,0x89,0x88,0x08,0x3d},{0x89,0x88,0x88,0x3c,0x89,0x88,0x88,0x3c,0x89,0x88,0x88,0x3c,0x89,0x88,0x88,0x3c}},
+        /* The camera's moves, in frames: one to another place (Devil's Eye), one that finds its own (each
+         * now adds a half, 0x891290, instead of a one), the fade from one camera to another. */
+        {0xce78,8,{0xc5,0xf2,0x58,0x0d,0xac,0x2e,0x86,0x00},{0xc5,0xf2,0x58,0x0d,0x10,0x44,0x88,0x00}},
+        {0xbf52,8,{0xc5,0xfa,0x58,0x05,0xd2,0x3a,0x86,0x00},{0xc5,0xfa,0x58,0x05,0x36,0x53,0x88,0x00}},
+        {0x8700a8,4,{0x00,0x00,0x80,0xbf},{0x00,0x00,0x00,0xbf}},
+        /* What goes a part of the way that is left at each frame: 1/5 (cameras), 1/10 (colours). */
+        {0x86fd80,4,{0xcd,0xcc,0x4c,0x3e},{0x8f,0x36,0xd8,0x3d}},
+        {0x870144,4,{0xcd,0xcc,0x4c,0x3e},{0x8f,0x36,0xd8,0x3d}},
+        {0x8701e4,4,{0xcd,0xcc,0x4c,0x3e},{0x8f,0x36,0xd8,0x3d}},
+        {0x894600,16,{0xcd,0xcc,0xcc,0x3d,0xcd,0xcc,0xcc,0x3d,0xcd,0xcc,0xcc,0x3d,0xcd,0xcc,0xcc,0x3d},{0x76,0x31,0x52,0x3d,0x76,0x31,0x52,0x3d,0x76,0x31,0x52,0x3d,0x76,0x31,0x52,0x3d}},
+        {0x894620,16,{0xcd,0xcc,0xcc,0x3d,0xcd,0xcc,0xcc,0x3d,0xcd,0xcc,0xcc,0x3d,0xcd,0xcc,0xcc,0x3d},{0x76,0x31,0x52,0x3d,0x76,0x31,0x52,0x3d,0x76,0x31,0x52,0x3d,0x76,0x31,0x52,0x3d}},
+        /* Fades with a fixed part a frame: the marks on things, effects, a scene's captions. */
+        {0x8973d0,4,{0xcd,0xcc,0xcc,0x3d},{0xcd,0xcc,0x4c,0x3d}},
+        {0x8973d8,4,{0xcd,0xcc,0xcc,0xbd},{0xcd,0xcc,0x4c,0xbd}},
+        {0x2ee67b,8,{0xc5,0xfa,0x58,0x05,0x65,0x8d,0x5a,0x00},{0xc5,0xfa,0x58,0x05,0x4d,0x8d,0x5a,0x00}}, /* the 1/10 beside it is also a speed */
+        {0x8973f0,4,{0xcd,0xcc,0xcc,0xbd},{0xcd,0xcc,0x4c,0xbd}},
+        {0x897910,4,{0x8f,0xc2,0xf5,0xbc},{0x8f,0xc2,0x75,0xbc}},
+        {0x8768b4,12,{0xcd,0xcc,0x4c,0x3e,0x0a,0xd7,0x23,0x3d,0x0a,0xd7,0x23,0xbd},{0xcd,0xcc,0xcc,0x3d,0x0a,0xd7,0xa3,0x3c,0x0a,0xd7,0xa3,0xbc}},
+        {0x89e340,4,{0x00,0x00,0x00,0x3f},{0x00,0x00,0x80,0x3f}}, /* the pad's rumble: 60ths of a second to frames */
     };
     if (deception_game_fps()!=60) return;
     if (!hooked) { puts("Frame rate: not the code this runner knows; it stays at 30 FPS"); return; }

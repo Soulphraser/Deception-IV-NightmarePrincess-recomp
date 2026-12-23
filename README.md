@@ -145,7 +145,7 @@ All three console versions write the same save files, so your progress carries o
 
 ### Frame rate
 
-The game runs at 30 FPS, as on PS4. Its logic advances one step per frame, so it cannot be unlocked: the engine has a dormant 60 FPS mode, but with it everything moves at double speed. No other cap is offered for the same reason.
+The game runs at 30 FPS, as on PS4. **Settings > Extras > Frame rate** has an experimental 60 FPS mode: the game was made for 30, so some things will break. If you report a bug, please say that you use 60 FPS and add a photo or a video. If your PC cannot hold 60, the game slows down. No other cap is offered.
 
 For smoother motion, driver frame generation works with the game (it is Vulkan) and leaves its speed alone: AMD Fluid Motion Frames in AMD Software, NVIDIA Smooth Motion in the NVIDIA app (RTX 40 and 50), or Lossless Scaling (any GPU, 2x, 3x and more). They add a little input delay.
 
