@@ -12,6 +12,7 @@
 #include <vector>
 
 #include "common/types.h"
+#include "deception_png.h"
 
 namespace DeceptionIcons {
 
@@ -36,6 +37,8 @@ const std::vector<u8>* Replace(const u8* data, u64 size, u32 width, u32 height, 
 
 /// GPU thread, each frame: the textures to upload again (address, size) after the family changed.
 std::vector<std::pair<VAddr, u64>> TakeStale();
+/// Any thread: a tiled BC3 texture's pixels (deception_art.cpp); false when `data` is too short.
+bool DecodeBc3(const u8* data, u64 size, u32 width, u32 height, DeceptionPng::Image& out);
 /// Changes with Current(): part of an uploaded texture's identity.
 u64 Salt();
 

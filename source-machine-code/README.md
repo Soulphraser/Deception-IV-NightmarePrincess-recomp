@@ -71,6 +71,15 @@ are 0x40000000 higher. "60" says what the 60 FPS mode does with it (`src/runtime
 | 0x16c6f0 | the combo display: a line stays 60 frames, the total 90 | with the screens |
 | 0x225110 | text, with the scrolling of a long one | with the screens |
 
+## Files
+
+| Where | What it is |
+| --- | --- |
+| `FILE_PS4/archive00.lnk` | `K300`, the number of files at +8, then from +0x20 for each 32 bytes: offset, size, size in the archive, compressed. A compressed file is zlib streams of 16 KiB, each after a 32-bit size (bit 15: compressed), padded to 16 bytes. `archive00.h` beside it has the names in order |
+| a `.g1t` | pictures: +12 the offset of a table of offsets (from the table), +16 how many. Each: type at +1 (0x62 is BC3), width and height as powers of two in the halves of +2, more header if the high half of +7 is not 0. BC3 blocks in 8x8 groups, Z order inside |
+| 13, 14 `FONT_TSUKUBRDGOTHICSTD_D` | the text's letters: 19 sheets of 1024x1024 in cells of 49, and their table: from +32 for each letter sheet, column, row, width; at the offset in +12 the letter of each UTF-16 character |
+| 2329 `COMMON_WINDOW` | the message window: 0 and 1 its halves, 4 and 5 the ornament lit and dim, 7 and 9 an answer and the chosen one, 13 a line, 14 an arrow. The settings page is drawn with these (`gpu/shim/deception_art.cpp`) |
+
 ## Picture
 
 | Address | What it is |

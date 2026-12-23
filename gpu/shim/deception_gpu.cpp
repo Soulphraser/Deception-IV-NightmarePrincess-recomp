@@ -1,5 +1,6 @@
 // deception: glue between the C loader and the vendored shadPS4 video core.
 #include "deception_backup.h"
+#include "deception_art.h"
 #include "deception_icons.h"
 #include "deception_overlay.h"
 #include "deception_png.h"
@@ -21,6 +22,7 @@
 #include "common/polyfill_thread.h"
 #include "video_core/renderdoc.h"
 #include <cstring>
+#include <filesystem>
 #include <mutex>
 #include <string>
 #include <chrono>
@@ -266,8 +268,7 @@ extern "C" int deception_gpu_init(const DeceptionGpuConfig* config) {
     if (config->user_dir) setenv("DECEPTION_GPU_USER_DIR", config->user_dir, 0);
 #endif
     Core::Emulator::FillElfInfo(*config);
-    // The window carries the project name; the dump's own title stays in ElfInfo (above).
-    const std::string title = "Deception";
+    const std::string title = "Deception IV: The Nightmare Princess";
     const s32 width = config->width, height = config->height;
     g_window_thread = std::thread([title, width, height] {
         Common::SetCurrentThreadName("runner:window");
@@ -294,6 +295,7 @@ extern "C" int deception_gpu_init(const DeceptionGpuConfig* config) {
     g_window_thread.detach();
     // The PS4 shows the game's pic1.png while it starts; decoded while the window opens.
     if (config->splash) {
+        DeceptionArt::Start(std::filesystem::path(config->splash).parent_path().parent_path().string());
         DeceptionPng::Image splash;
         if (DeceptionPng::LoadRgba(config->splash, splash)) {
             DeceptionOverlay::SetSplash(std::move(splash));

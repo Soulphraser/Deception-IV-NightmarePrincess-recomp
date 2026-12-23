@@ -66,9 +66,6 @@ constexpr Entry Entries[] = {
     {0x6321accd81d99673, 32, 32, Bare, {{Cross, 11, 10.5f, 14, 20}}},
     {0x9eb874c80b700d26, 32, 32, Bare, {{Square, 11, 10.5f, 14, 20}}},
     {0x680388b701705100, 32, 32, Bare, {{Triangle, 11, 10.5f, 14, 20}}},
-    {0xd3e009687449cfc5, 32, 32, Bare, {{Cross, 11, 10.5f, 14, 20}}},
-    {0x76721e72d05e01af, 32, 32, Bare, {{Square, 11, 10.5f, 14, 20}}},
-    {0x1c93f4ec0b41cf6f, 32, 32, Bare, {{Triangle, 11, 10.5f, 14, 20}}},
     {0xe38467a945fb7733, 32, 64, Black, {{R1, 16, 8.5f, 14, 29}, {R2, 16, 27, 14, 29}}, 2},
     {0xdfcd801e2145f1b4, 32, 64, Black, {{L1, 16, 8.5f, 14, 29}, {L2, 16, 27, 14, 29}}, 2},
     // Options.
@@ -515,6 +512,25 @@ const char* Name(Family family, Button button) {
 }
 
 void EnableLabels() { labels.store(true, std::memory_order_relaxed); }
+
+bool DecodeBc3(const u8* data, u64 size, u32 width, u32 height, DeceptionPng::Image& out) {
+    const u32 bw = width / 4, bh = height / 4;
+    out.width = int(width), out.height = int(height);
+    out.rgba.assign(size_t(width) * height * 4, 0);
+    for (u32 by = 0; by < bh; ++by) {
+        for (u32 bx = 0; bx < bw; ++bx) {
+            const size_t at = BlockIndex(bx, by, bw) * 16;
+            if (at + 16 > size) return false;
+            Pixel block[16];
+            DecodeBlock(data + at, block);
+            for (u32 i = 0; i < 16; ++i) {
+                u8* p = &out.rgba[(size_t(by * 4 + i / 4) * width + bx * 4 + i % 4) * 4];
+                p[0] = u8(block[i].r + 0.5f), p[1] = u8(block[i].g + 0.5f), p[2] = u8(block[i].b + 0.5f), p[3] = u8(block[i].a + 0.5f);
+            }
+        }
+    }
+    return true;
+}
 
 u64 Salt() { return u64(Current()) * 0x9e3779b97f4a7c15ull; }
 

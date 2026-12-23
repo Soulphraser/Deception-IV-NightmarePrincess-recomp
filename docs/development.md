@@ -159,10 +159,11 @@ patched to 21:9 the scene shows more to the sides (squeezed into the 16:9 buffer
 keeps its layout, so a real ultrawide mode would also need wider render targets.
 
 The only overlay is the PS4's system UI (save list, text entry, trophy notices), the Display
-Settings panel and the exit prompt (`gpu/shim/deception_overlay.cpp`). The last two are drawn like the
-game's dialogs: a gold-framed black panel, the chosen row on an amber band between gold ornaments,
-headings in Cinzel Bold and text in Josefin Slab SemiBold (free stand-ins for the game's Roman
-capitals and slab serif; `gpu/third_party/fonts`). Closing the settings with a change only a start applies
+Settings panel and the exit prompt (`gpu/shim/deception_overlay.cpp`). The last two are drawn with
+the game's own window pieces and letters, which `gpu/shim/deception_art.cpp` reads from the player's
+`FILE_PS4/archive00.lnk` at start; nothing of them is stored or shipped. Without them they are drawn by hand
+in the same style, with Cinzel Bold and Josefin Slab SemiBold (`gpu/third_party/fonts`). The overlay's image
+takes colours as they are (sRGB encoded, UNORM). Closing the settings with a change only a start applies
 (`RestartChanges`: anisotropic filtering, speakers) opens the same prompt to restart the game: Yes
 runs `runtime_restart` (loader.c), which starts the same command line again. The version on the
 settings page is `DECEPTION_RELEASE`, set by the launcher from `release.txt`. Scripted runs open them with the pad-file tokens

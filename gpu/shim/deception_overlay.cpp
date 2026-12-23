@@ -27,6 +27,7 @@
 #include "imgui.h"
 #include "imgui_internal.h" // RegisterUserTexture (save pictures)
 #include "imgui_impl_vulkan.h"
+#include "deception_art.h"
 #include "deception_icons.h"
 #include "video_core/renderdoc.h"
 #include "../deception_gpu.h"
@@ -188,19 +189,18 @@ int startup_audio_channels = -1; ///< the speakers the game opened its sound wit
 ImFont* title_font = nullptr;
 ImFont* text_font = nullptr;
 
-// The colours of the game's dialogs ("Start battle with current settings?"): a near-black panel in
-// a gold frame, cream text, the chosen answer on an amber band between two gold ornaments. The
-// overlay draws to an sRGB image, so these are linear values (in sRGB: frame #f0c070, #c08a3c,
-// #6e4a1e; band #9a5a1c to #2c1608; text #f5ecd8, #bcaa8a; title #f2d49c).
+// The colours of the game's dialogs ("You will lose your current save data. Continue?"), as measured in them:
+// grey text on black, in a gold frame, the chosen answer amber between two gold ornaments.
 namespace PageInk {
 constexpr ImU32 Rgb(int r, int g, int b, int a = 255) { return IM_COL32(r, g, b, a); }
-constexpr ImU32 Shade = Rgb(0x00, 0x00, 0x00, 0xcc), Panel = Rgb(0x01, 0x00, 0x00, 0xee);
-constexpr ImU32 GoldHi = Rgb(0xde, 0x86, 0x29), Gold = Rgb(0x86, 0x41, 0x0c), GoldDim = Rgb(0x28, 0x11, 0x03);
-constexpr ImU32 Hair = Rgb(0x28, 0x11, 0x03, 0xd0), BarMid = Rgb(0x52, 0x1a, 0x03, 0xf0), BarEdge = Rgb(0x06, 0x02, 0x01, 0xe0);
-constexpr ImU32 Text = Rgb(0xe9, 0xd6, 0xaf), TextDim = Rgb(0x80, 0x67, 0x41), Title = Rgb(0xe2, 0xa8, 0x55);
-constexpr ImU32 Help = Rgb(0xce, 0xb3, 0x82), Shadow = Rgb(0x00, 0x00, 0x00, 0xd0), IconFill = Rgb(0x03, 0x02, 0x01, 0xf0);
+constexpr ImU32 Shade = Rgb(0x00, 0x00, 0x00, 0xb4), Panel = Rgb(0x00, 0x00, 0x00, 0xf4);
+constexpr ImU32 GoldHi = Rgb(0xd6, 0x9c, 0x4c), Gold = Rgb(0x8e, 0x62, 0x2a), GoldDim = Rgb(0x31, 0x1c, 0x0b);
+constexpr ImU32 Hair = Rgb(0x31, 0x1c, 0x0b, 0xd0), BarMid = Rgb(0x26, 0x16, 0x08, 0xf0), BarEdge = Rgb(0x4a, 0x26, 0x0a, 0xf0);
+constexpr ImU32 Text = Rgb(0xdc, 0xd8, 0xd0), TextDim = Rgb(0x9a, 0x98, 0x94), Title = Rgb(0xd6, 0xac, 0x66);
+constexpr ImU32 Help = Rgb(0xb5, 0xb5, 0xb5), Shadow = Rgb(0x00, 0x00, 0x00, 0xd0), IconFill = Rgb(0x02, 0x02, 0x02, 0xff);
+constexpr ImU32 IconRing = Rgb(0x4e, 0x36, 0x1e);
 // A setting that does not apply in the current mode: greyed out and passed over by Up/Down.
-constexpr ImU32 TextOff = Rgb(0x1d, 0x16, 0x0e);
+constexpr ImU32 TextOff = Rgb(0x4c, 0x4a, 0x47);
 } // namespace PageInk
 
 s64 NowMs() {
@@ -714,13 +714,104 @@ DisplayRowText DisplayRowAt(int row) {
     }
 }
 
-// Text as the game's dialogs draw it: cream, over a soft dark shadow below and to the right.
+// --- The game's own window pieces (deception_art.h), once they are there ---
+
+std::array<ImTextureData*, DeceptionArt::PieceCount> art{};
+std::array<DeceptionArt::Letter, 128> letters{};
+bool HaveArt() { return art[0] != nullptr; }
+
+// imgui_mutex held, before NewFrame: the pictures become textures, kept to the end.
+void UpdateArt() {
+    if (HaveArt()) return;
+    std::array<DeceptionPng::Image, DeceptionArt::PieceCount> pieces;
+    if (!DeceptionArt::Take(pieces, letters)) return;
+    for (size_t i = 0; i < pieces.size(); ++i) {
+        art[i] = IM_NEW(ImTextureData)();
+        art[i]->Create(ImTextureFormat_RGBA32, pieces[i].width, pieces[i].height);
+        std::memcpy(art[i]->GetPixels(), pieces[i].rgba.data(), pieces[i].rgba.size());
+        ImGui::RegisterUserTexture(art[i]);
+    }
+}
+
+// The part `from`..`to` (in its pixels) of a piece, on `a`..`b`; `from` right of `to` mirrors it.
+void ArtPart(ImDrawList* dl, DeceptionArt::Piece piece, ImVec2 a, ImVec2 b, ImVec2 from, ImVec2 to, ImU32 tint = IM_COL32_WHITE) {
+    const ImTextureData* t = art[size_t(piece)];
+    const float w = 1.0f / float(t->Width), h = 1.0f / float(t->Height);
+    dl->AddImage(art[size_t(piece)]->GetTexRef(), a, b, ImVec2(from.x * w, from.y * h), ImVec2(to.x * w, to.y * h), tint);
+}
+
+// The game's text: its size is given as for text_font, which is a little taller and narrower.
+constexpr float LetterScale = 1.0f / 45.0f;
+bool InLetters(ImFont* font, const char* text) {
+    if (font != text_font || !HaveArt()) return false;
+    for (const char* c = text; *c; ++c) {
+        if (*c != ' ' && *c != '\n' && (u8(*c) > 127 || !letters[u8(*c)].width)) return false;
+    }
+    return true;
+}
+float LettersWidth(float size, const char* text, const char* end = nullptr) {
+    float w = 0;
+    for (const char* c = text; *c && c != end; ++c) {
+        w += *c == ' ' ? DeceptionArt::LetterSpace : float(letters[u8(*c)].width) + DeceptionArt::LetterGap;
+    }
+    return w * size * LetterScale;
+}
+void DrawLetters(ImDrawList* dl, float size, ImVec2 at, const char* text, ImU32 color, const char* end = nullptr) {
+    constexpr float cell = DeceptionArt::LetterCell, middle = (DeceptionArt::LetterTop + DeceptionArt::LetterBase) * 0.5f;
+    const float k = size * LetterScale;
+    const float y = std::round(at.y + size * 0.55f - middle * k);
+    float x = at.x;
+    for (const char* c = text; *c && c != end; ++c) {
+        if (*c == ' ') {
+            x += DeceptionArt::LetterSpace * k;
+            continue;
+        }
+        const DeceptionArt::Letter& l = letters[u8(*c)];
+        const float u = float(l.column) * cell, v = float(l.row) * cell, w = float(l.width);
+        ArtPart(dl, DeceptionArt::Letters, ImVec2(x, y), ImVec2(x + w * k, y + (cell - 1) * k), ImVec2(u, v), ImVec2(u + w, v + cell - 1), color);
+        x += (w + DeceptionArt::LetterGap) * k;
+    }
+}
+
+// Text as the game's dialogs draw it, over a dark shadow.
 void PageText(ImDrawList* dl, ImFont* font, float size, ImVec2 at, const char* text, ImU32 color = PageInk::Text) {
     const float d = std::max(1.0f, size * 0.06f);
+    if (InLetters(font, text)) {
+        DrawLetters(dl, size, ImVec2(at.x + d, at.y + d), text, PageInk::Shadow);
+        DrawLetters(dl, size, at, text, color);
+        return;
+    }
     dl->AddText(font, size, ImVec2(at.x + d, at.y + d), PageInk::Shadow, text);
     dl->AddText(font, size, at, color, text);
 }
-float TextWidth(ImFont* font, float size, const char* text) { return font->CalcTextSizeA(size, FLT_MAX, 0.0f, text).x; }
+float TextWidth(ImFont* font, float size, const char* text) {
+    return InLetters(font, text) ? LettersWidth(size, text) : font->CalcTextSizeA(size, FLT_MAX, 0.0f, text).x;
+}
+
+// The font of a page's heading: the game's letters, else capitals like its titles'.
+ImFont* HeadingFont() { return HaveArt() ? text_font : title_font; }
+
+// A sentence in centred lines of at most `wrap`.
+std::vector<std::string> WrapText(const std::string& text, float size, float wrap) {
+    std::vector<std::string> lines;
+    std::string line, word;
+    for (size_t i = 0; i <= text.size(); ++i) {
+        if (i < text.size() && text[i] != ' ') {
+            word += text[i];
+            continue;
+        }
+        const std::string longer = line.empty() ? word : line + ' ' + word;
+        if (!line.empty() && TextWidth(text_font, size, longer.c_str()) > wrap) {
+            lines.push_back(line);
+            line = word;
+        } else {
+            line = longer;
+        }
+        word.clear();
+    }
+    if (!line.empty()) lines.push_back(line);
+    return lines;
+}
 
 // A small gold diamond (the game's frames end their lines with one).
 void Diamond(ImDrawList* dl, ImVec2 at, float r, ImU32 color) {
@@ -729,6 +820,12 @@ void Diamond(ImDrawList* dl, ImVec2 at, float r, ImU32 color) {
 
 // An arrow ("<" for dir -1, ">" for 1) as one stroke, centred on `at`.
 void Chevron(ImDrawList* dl, ImVec2 at, float size, int dir, ImU32 color, float thickness) {
+    if (HaveArt()) { // the game's double arrow
+        const float h = size * 1.7f, w = h * 0.75f;
+        ArtPart(dl, DeceptionArt::Arrow, ImVec2(at.x - w * 0.5f, at.y - h * 0.5f), ImVec2(at.x + w * 0.5f, at.y + h * 0.5f),
+                dir < 0 ? ImVec2(0, 0) : ImVec2(30, 0), dir < 0 ? ImVec2(30, 40) : ImVec2(0, 40));
+        return;
+    }
     const float w = size * 0.28f * float(dir), h = size * 0.5f;
     const ImVec2 points[3] = {ImVec2(at.x - w, at.y - h), ImVec2(at.x + w, at.y), ImVec2(at.x - w, at.y + h)};
     dl->AddPolyline(points, 3, color, ImDrawFlags_None, thickness);
@@ -750,6 +847,10 @@ void Ornament(ImDrawList* dl, ImVec2 tip, float size, int dir, float px) {
 
 // A thin gold rule from x0 to x1 with a diamond at each end and one in the middle.
 void Rule(ImDrawList* dl, float x0, float x1, float y, float px) {
+    if (HaveArt()) {
+        ArtPart(dl, DeceptionArt::Line, ImVec2(x0, y - 1.5f * px), ImVec2(x1, y + 1.5f * px), ImVec2(0, 0), ImVec2(413, 2));
+        return;
+    }
     const float line = std::max(1.0f, 1.5f * px);
     dl->AddLine(ImVec2(x0, y), ImVec2(x1, y), PageInk::Gold, line);
     Diamond(dl, ImVec2(x0, y), 4.0f * px, PageInk::Gold);
@@ -772,9 +873,32 @@ void Flourish(ImDrawList* dl, ImVec2 c, float sx, float sy, float px) {
     Diamond(dl, at(0.55f, 0.55f), 0.32f * k, PageInk::GoldHi);
 }
 
-// The game's dialog panel: near black, inside a bright gold line with a darker one just within it,
-// and a flourish in each corner.
+// The game's window, `a`..`b` being its frame's outer edge: its two pictures, each cut in three so that only
+// the straight parts stretch, and the upper one's sides drawn out to reach the lower one.
+void GameWindow(ImDrawList* dl, ImVec2 a, ImVec2 b, float px) {
+    const float k = 1.5f * px;
+    const float x0 = std::floor(a.x - 7 * k), x1 = std::ceil(b.x + 7 * k), y0 = std::floor(a.y - 2 * k), y1 = std::ceil(b.y + 14 * k);
+    const float seam = std::round(y1 - 172 * k), side = 48;
+    using namespace DeceptionArt;
+    const auto across = [&](Piece piece, float top, float bottom, float v0, float v1, float corner) {
+        const float l = std::round(x0 + corner * k), r = std::round(x1 - corner * k);
+        ArtPart(dl, piece, ImVec2(x0, top), ImVec2(l, bottom), ImVec2(0, v0), ImVec2(corner, v1));
+        ArtPart(dl, piece, ImVec2(l, top), ImVec2(r, bottom), ImVec2(corner, v0), ImVec2(714 - corner, v1));
+        ArtPart(dl, piece, ImVec2(r, top), ImVec2(x1, bottom), ImVec2(714 - corner, v0), ImVec2(714, v1));
+    };
+    const float corner_foot = std::round(y0 + side * k);
+    across(FrameTop, y0, corner_foot, 0, side, side);
+    across(FrameTop, corner_foot, seam, side, 161, side);
+    across(FrameBottom, seam, y1, 0, 172, 150);
+}
+
+// The game's dialog panel: its own window; or, without its pictures, near black inside a bright gold line
+// with a darker one just within it, and a flourish in each corner.
 void GoldPanel(ImDrawList* dl, ImVec2 a, ImVec2 b, float px) {
+    if (HaveArt()) {
+        GameWindow(dl, a, b, px);
+        return;
+    }
     dl->AddRectFilled(a, b, PageInk::Panel);
     dl->AddRect(a, b, PageInk::GoldHi, 0.0f, 0, std::max(1.0f, 3.0f * px));
     const float in = 7.0f * px;
@@ -788,6 +912,25 @@ void GoldPanel(ImDrawList* dl, ImVec2 a, ImVec2 b, float px) {
 // One answer or setting row. The chosen one is an amber band, brightest in the middle, between gold
 // lines with an ornament at each end; the others sit in a dark outline, as the game's YES and NO.
 void ChoiceRow(ImDrawList* dl, ImVec2 a, ImVec2 b, bool focus, float px) {
+    if (HaveArt()) {
+        using namespace DeceptionArt;
+        const Piece piece = focus ? BarChosen : Bar;
+        const float k = (b.y - a.y) / 32.0f, end = 40, cap = std::min(end * std::min(k, 1.5f * px), (b.x - a.x) * 0.5f);
+        ArtPart(dl, piece, a, ImVec2(a.x + cap, b.y), ImVec2(0, 0), ImVec2(end, 32));
+        ArtPart(dl, piece, ImVec2(a.x + cap, a.y), ImVec2(b.x - cap, b.y), ImVec2(end, 0), ImVec2(434 - end, 32));
+        ArtPart(dl, piece, ImVec2(b.x - cap, a.y), b, ImVec2(434 - end, 0), ImVec2(434, 32));
+        if (!focus) return;
+        // The ornaments, over the bar's ends by the length of their needles, fading between dim and lit.
+        const float o = std::min(1.5f * px, (b.y - a.y) / 32.0f), w = 70 * o, h = 57 * o, y = (a.y + b.y - h) * 0.5f, over = 18 * o;
+        const float lit = 0.5f - 0.5f * std::cos(float(NowMs() % 1600) / 1600.0f * 2.0f * IM_PI);
+        for (int i = 0; i < 2; ++i) {
+            const ImU32 tint = i ? IM_COL32(255, 255, 255, int(255.0f * lit)) : IM_COL32_WHITE;
+            const Piece ornament = i ? OrnamentLit : DeceptionArt::Ornament;
+            ArtPart(dl, ornament, ImVec2(a.x + over - w, y), ImVec2(a.x + over, y + h), ImVec2(1, 0), ImVec2(71, 57), tint);
+            ArtPart(dl, ornament, ImVec2(b.x - over, y), ImVec2(b.x - over + w, y + h), ImVec2(71, 0), ImVec2(1, 57), tint);
+        }
+        return;
+    }
     const float line = std::max(1.0f, 1.5f * px);
     if (!focus) {
         dl->AddRect(a, b, PageInk::Hair, 0.0f, 0, line);
@@ -813,8 +956,8 @@ void ChoiceRow(ImDrawList* dl, ImVec2 a, ImVec2 b, bool focus, float px) {
 enum class Button { Cross, Circle, UpDown, LeftRight };
 void ButtonIcon(ImDrawList* dl, ImVec2 c, float r, Button button, float px) {
     const float line = std::max(1.0f, 2.0f * px), m = r * 0.45f;
-    dl->AddCircleFilled(c, r, PageInk::IconFill, 24);
-    dl->AddCircle(c, r, PageInk::Text, 24, line);
+    dl->AddCircleFilled(c, r, PageInk::IconFill, 32);
+    dl->AddCircle(c, r, PageInk::IconRing, 32, line * 1.3f);
     if (const DeceptionIcons::Family family = DeceptionIcons::Current();
         family != DeceptionIcons::PlayStation && (button == Button::Cross || button == Button::Circle)) {
         const char* name = DeceptionIcons::Name(family, button == Button::Cross ? DeceptionIcons::Cross : DeceptionIcons::Circle);
@@ -849,7 +992,7 @@ void ShoulderIcon(ImDrawList* dl, ImVec2 c, DeceptionIcons::Button button, float
     const char* name = DeceptionIcons::Name(DeceptionIcons::Current(), button);
     const float w = 25.0f * px, h = 16.0f * px, size = 21.0f * px;
     dl->AddRectFilled(ImVec2(c.x - w, c.y - h), ImVec2(c.x + w, c.y + h), PageInk::IconFill, 6.0f * px);
-    dl->AddRect(ImVec2(c.x - w, c.y - h), ImVec2(c.x + w, c.y + h), PageInk::Text, 6.0f * px, 0, std::max(1.0f, 2.0f * px));
+    dl->AddRect(ImVec2(c.x - w, c.y - h), ImVec2(c.x + w, c.y + h), PageInk::IconRing, 6.0f * px, 0, std::max(1.0f, 2.6f * px));
     const ImVec2 extent = ImGui::GetFont()->CalcTextSizeA(size, FLT_MAX, 0.0f, name);
     dl->AddText(ImGui::GetFont(), size, ImVec2(c.x - extent.x * 0.5f, c.y - extent.y * 0.5f), PageInk::Text, name);
 }
@@ -858,33 +1001,24 @@ struct Hint {
     Button button;
     const char* text;
 };
-// The bottom of a page as the game's: the help sentence centred over a long gold rule, the buttons
-// under the rule's right end, and the keyboard's keys under its left end.
-void PageFooter(ImDrawList* dl, ImVec2 o, ImVec2 size, float px, const std::string& help, const Hint* hints, int count,
-                const char* keys) {
-    const float margin = std::max(60.0f * px, size.x * 0.08f), x0 = o.x + margin, x1 = o.x + size.x - margin;
-    const float rule_y = o.y + size.y - 92.0f * px, help_size = 30.0f * px, wrap = x1 - x0 - 40.0f * px;
-    const float band = o.y + size.y - 230.0f * px;
-    dl->AddRectFilledMultiColor(ImVec2(o.x, band), ImVec2(o.x + size.x, band + 80.0f * px), IM_COL32(0, 0, 0, 0),
-                                IM_COL32(0, 0, 0, 0), IM_COL32(0, 0, 0, 0xe8), IM_COL32(0, 0, 0, 0xe8));
-    dl->AddRectFilled(ImVec2(o.x, band + 80.0f * px), ImVec2(o.x + size.x, o.y + size.y), IM_COL32(0, 0, 0, 0xe8));
-    if (!help.empty()) {
-        const ImVec2 hs = text_font->CalcTextSizeA(help_size, FLT_MAX, wrap, help.c_str());
-        const float hy = rule_y - 18.0f * px - hs.y, hx = o.x + (size.x - std::min(hs.x, wrap)) * 0.5f;
-        dl->AddText(text_font, help_size, ImVec2(hx + 1.5f * px, hy + 1.5f * px), PageInk::Shadow, help.c_str(), nullptr, wrap);
-        dl->AddText(text_font, help_size, ImVec2(hx, hy), PageInk::Help, help.c_str(), nullptr, wrap);
+// The buttons in a row centred on `mid`, as inside the game's windows ("(A) Confirm").
+void WindowHints(ImDrawList* dl, ImVec2 mid, float px, const Hint* hints, int count) {
+    const float size = 28.0f * px, r = 17.0f * px, near_gap = 8.0f * px, far_gap = 34.0f * px;
+    float w = far_gap * float(count - 1);
+    for (int i = 0; i < count; ++i) w += 2 * r + near_gap + TextWidth(text_font, size, hints[i].text);
+    float x = mid.x - w * 0.5f;
+    for (int i = 0; i < count; ++i) {
+        ButtonIcon(dl, ImVec2(x + r, mid.y), r, hints[i].button, px);
+        x += 2 * r + near_gap;
+        PageText(dl, text_font, size, ImVec2(x, mid.y - size * 0.55f), hints[i].text, PageInk::Help);
+        x += TextWidth(text_font, size, hints[i].text) + far_gap;
     }
-    Rule(dl, x0, x1, rule_y, px);
-    const float hint_size = 28.0f * px, r = 15.0f * px, y = rule_y + 34.0f * px;
-    float x = x1;
-    for (int i = count - 1; i >= 0; --i) {
-        x -= TextWidth(text_font, hint_size, hints[i].text);
-        PageText(dl, text_font, hint_size, ImVec2(x, y - hint_size * 0.55f), hints[i].text);
-        x -= r + 8.0f * px;
-        ButtonIcon(dl, ImVec2(x, y), r, hints[i].button, px);
-        x -= r + 30.0f * px;
-    }
-    PageText(dl, text_font, 22.0f * px, ImVec2(x0, y - 22.0f * px * 0.55f), keys, PageInk::TextDim);
+}
+// The keyboard's keys, small, under a window.
+void KeysNote(ImDrawList* dl, ImVec2 o, ImVec2 size, float y, float px, const char* keys) {
+    const float text = 21.0f * px;
+    PageText(dl, text_font, text, ImVec2(o.x + (size.x - TextWidth(text_font, text, keys)) * 0.5f, std::min(y, o.y + size.y - 30.0f * px)), keys,
+             PageInk::TextDim);
 }
 
 std::string RestartChanges() {
@@ -914,10 +1048,9 @@ std::string Version() {
     return v == std::string::npos ? "development build" : release.substr(v + 1);
 }
 
-// The Display Settings page, drawn like the game's dialogs over the dimmed game: the title in the
-// game's capitals over a gold rule inside a gold-framed panel, one row per setting (the chosen one
-// on the amber band, with arrows around its value), and at the bottom the chosen setting's help,
-// the buttons and the keys.
+// The Settings page: one of the game's windows over the dimmed game. The title, the tabs, one row per
+// setting (the chosen one on the amber bar between the ornaments, with arrows around its value), what it
+// does, and the buttons at the foot, all inside the window.
 void DisplaySettingsBox() {
     const ImGuiViewport* viewport = ImGui::GetMainViewport();
     const float px = viewport->Size.y / 1080.0f;
@@ -935,33 +1068,34 @@ void DisplaySettingsBox() {
     const DisplayTab& shown = DisplayTabs[size_t(display_tab)];
     float most = 0; // the panel keeps its size from tab to tab; a part's heading takes 0.8 of a row
     for (const DisplayTab& tab : DisplayTabs) most = std::max(most, float(tab.rows.size()) + (tab.split ? 0.8f : 0.0f));
-    const float gap = 10.0f * px, pad = 50.0f * px, title_size = 46.0f * px, tab_size = 28.0f * px, tab_h = 52.0f * px;
-    const float head = title_size + 34.0f * px + tab_h + 18.0f * px;
-    // Rows of 58 px, smaller when they would not all fit above the help and buttons.
-    const float room = size.y - 190.0f * px - 60.0f * px - pad * 2.0f - head - (most - 1.0f) * gap;
-    const float row_h = std::clamp(room / most, 40.0f * px, 58.0f * px);
-    const float panel_w = std::min(size.x - 80.0f * px, 1160.0f * px);
-    const float panel_h = pad * 2.0f + head + most * row_h + (most - 1.0f) * gap;
+    const float gap = 5.0f * px, pad = 50.0f * px, title_size = 44.0f * px, tab_size = 29.0f * px, tab_h = 52.0f * px;
+    const float head = title_size + 26.0f * px + tab_h + 18.0f * px, foot = 176.0f * px; // the help's lines and the buttons
+    // Rows of 48 px as the game's answers, smaller when they would not all fit.
+    const float room = size.y - 90.0f * px - pad - head - foot - (most - 1.0f) * gap;
+    const float row_h = std::clamp(room / most, 36.0f * px, 48.0f * px);
+    const float panel_w = std::min(size.x - 80.0f * px, 1240.0f * px);
+    const float panel_h = pad + head + most * row_h + (most - 1.0f) * gap + foot;
     const float x0 = o.x + (size.x - panel_w) * 0.5f, x1 = x0 + panel_w;
-    const float top = o.y + std::max(30.0f * px, (size.y - 190.0f * px - panel_h) * 0.5f);
+    const float top = o.y + std::max(24.0f * px, (size.y - 40.0f * px - panel_h) * 0.5f);
     GoldPanel(dl, ImVec2(x0, top), ImVec2(x1, top + panel_h), px);
 
     const char* title = "SETTINGS";
-    const float title_w = TextWidth(title_font, title_size, title);
-    PageText(dl, title_font, title_size, ImVec2(o.x + (size.x - title_w) * 0.5f, top + pad - 14.0f * px), title,
+    ImFont* const heading = HeadingFont();
+    const float title_w = TextWidth(heading, title_size, title);
+    PageText(dl, heading, title_size, ImVec2(o.x + (size.x - title_w) * 0.5f, top + pad - 14.0f * px), title,
              PageInk::Title);
-    Rule(dl, x0 + panel_w * 0.22f, x1 - panel_w * 0.22f, top + pad + title_size + 2.0f * px, px);
+    Rule(dl, x0 + panel_w * 0.2f, x1 - panel_w * 0.2f, top + pad + title_size + 2.0f * px, px);
 
     // This release, in the top right corner.
     static const std::string version = Version();
-    const float version_size = 24.0f * px;
+    const float version_size = 21.0f * px;
     PageText(dl, text_font, version_size,
-             ImVec2(x1 - pad - TextWidth(text_font, version_size, version.c_str()), top + pad - 12.0f * px), version.c_str(),
+             ImVec2(x1 - pad - TextWidth(text_font, version_size, version.c_str()), top + pad + 6.0f * px), version.c_str(),
              PageInk::TextDim);
     if (const std::string newer = DeceptionUpdate::Newer(); !newer.empty()) {
         const std::string text = newer + " available";
         PageText(dl, text_font, version_size,
-                 ImVec2(x1 - pad - TextWidth(text_font, version_size, text.c_str()), top + pad + 14.0f * px), text.c_str(), PageInk::Title);
+                 ImVec2(x1 - pad - TextWidth(text_font, version_size, text.c_str()), top + pad + 32.0f * px), text.c_str(), PageInk::Title);
     }
 
     // The tabs, between the buttons that go through them.
@@ -980,14 +1114,14 @@ void DisplaySettingsBox() {
                  on ? PageInk::Text : PageInk::TextDim);
         if (on) {
             dl->AddRectFilled(ImVec2(mid - w * 0.5f - 12.0f * px, tab_y + tab_h - 6.0f * px),
-                              ImVec2(mid + w * 0.5f + 12.0f * px, tab_y + tab_h - 3.0f * px), PageInk::GoldHi);
+                              ImVec2(mid + w * 0.5f + 12.0f * px, tab_y + tab_h - 4.0f * px), PageInk::GoldHi);
         }
     }
     ShoulderIcon(dl, ImVec2(tabs_x0 - 34.0f * px, tab_y + tab_h * 0.5f), DeceptionIcons::L1, px);
     ShoulderIcon(dl, ImVec2(tabs_x1 + 34.0f * px, tab_y + tab_h * 0.5f), DeceptionIcons::R1, px);
 
-    const float label = std::min(30.0f * px, row_h * 0.55f), value = label, inset = 64.0f * px;
-    const float bx0 = x0 + pad + 30.0f * px, bx1 = x1 - pad - 30.0f * px;
+    const float label = std::min(29.0f * px, row_h * 0.62f), value = label, inset = 46.0f * px;
+    const float bx0 = x0 + pad + 70.0f * px, bx1 = x1 - pad - 70.0f * px;
     float y = top + pad + head;
     std::string help;
     display_hit.x0 = bx0 - o.x;
@@ -1014,7 +1148,7 @@ void DisplaySettingsBox() {
         const float mid = y + row_h * 0.5f;
         ChoiceRow(dl, a, b, focus, px);
         const ImU32 ink = !text.enabled ? PageInk::TextOff : focus ? PageInk::Text : PageInk::TextDim;
-        PageText(dl, text_font, label, ImVec2(bx0 + inset, mid - label * 0.55f), Upper(text.label).c_str(), ink);
+        PageText(dl, text_font, label, ImVec2(bx0 + inset, mid - label * 0.55f), text.label, ink);
         const float vw = TextWidth(text_font, value, text.value.c_str());
         const float value_x = bx1 - inset - 34.0f * px - vw;
         PageText(dl, text_font, value, ImVec2(value_x, mid - value * 0.55f), text.value.c_str(), ink);
@@ -1024,7 +1158,7 @@ void DisplaySettingsBox() {
             display_hit.value_x[row] = value_x - o.x;
         }
         if (focus && text.changes) {
-            const float chevron = row_h * 0.34f, stroke = 2.5f * px;
+            const float chevron = row_h * 0.4f, stroke = 2.5f * px;
             Chevron(dl, ImVec2(value_x - 24.0f * px, mid), chevron, -1, PageInk::GoldHi, stroke);
             Chevron(dl, ImVec2(bx1 - inset - 12.0f * px, mid), chevron, 1, PageInk::GoldHi, stroke);
         }
@@ -1032,9 +1166,18 @@ void DisplaySettingsBox() {
         y += row_h + gap;
     }
 
+    // What the setting does, between the corners' scrollwork, then the buttons.
+    const float help_size = 26.0f * px, bottom = top + panel_h, wrap = panel_w - 470.0f * px;
+    std::vector<std::string> lines = WrapText(help, help_size, wrap);
+    if (lines.size() > 3) lines = WrapText(help, help_size, panel_w - 300.0f * px);
+    float hy = bottom - 112.0f * px - help_size * 1.2f * float(lines.size()) * 0.5f;
+    for (const std::string& line : lines) {
+        PageText(dl, text_font, help_size, ImVec2(o.x + (size.x - TextWidth(text_font, help_size, line.c_str())) * 0.5f, hy), line.c_str(), PageInk::Help);
+        hy += help_size * 1.2f;
+    }
     const Hint hints[3] = {{Button::UpDown, "Choose"}, {Button::LeftRight, "Change"}, {Button::Circle, "Back"}};
-    PageFooter(dl, o, size, px, help, hints, 3,
-               "Keyboard: arrow keys, Q and E, Enter, Esc. Mouse: click or scroll, right-click to go back");
+    WindowHints(dl, ImVec2(o.x + size.x * 0.5f, bottom - 38.0f * px), px, hints, 3);
+    KeysNote(dl, o, size, bottom + 26.0f * px, px, "Keyboard: arrow keys, Q and E, Enter, Esc. Mouse: click or scroll, right-click to go back");
     ImGui::End();
     ImGui::PopStyleVar();
 }
@@ -1043,13 +1186,12 @@ void DisplaySettingsBox() {
 // frame, NO chosen first, and the buttons at the bottom.
 // --- Trophies ---
 
-// A grade's colour in the overlay's linear values (sRGB platinum #a8dcff icy blue, gold #ffd23c,
-// silver #dfe3ea, bronze #c4672c copper): far apart so the grade reads at a glance, locked or not.
+// A grade's colour: platinum an icy blue, gold, silver, bronze a copper: far apart so the grade reads at a
+// glance, locked or not.
 ImU32 GradeInk(int grade, int alpha = 255) {
-    static const int srgb[4][3] = {{0xa8, 0xdc, 0xff}, {0xff, 0xd2, 0x3c}, {0xdf, 0xe3, 0xea}, {0xc4, 0x67, 0x2c}};
-    const int* c = srgb[std::clamp(grade, 0, 3)];
-    auto lin = [](int v) { return int(std::pow(v / 255.0f, 2.2f) * 255.0f + 0.5f); };
-    return IM_COL32(lin(c[0]), lin(c[1]), lin(c[2]), alpha);
+    static const int ink[4][3] = {{0x9c, 0xcc, 0xec}, {0xec, 0xc2, 0x48}, {0xd0, 0xd4, 0xda}, {0xc4, 0x74, 0x3c}};
+    const int* c = ink[std::clamp(grade, 0, 3)];
+    return IM_COL32(c[0], c[1], c[2], alpha);
 }
 const char* GradeName(int grade) {
     static const char* const names[4] = {"Platinum", "Gold", "Silver", "Bronze"};
@@ -1225,13 +1367,13 @@ void TrophyListBox() {
     ImDrawList* dl = ImGui::GetWindowDrawList();
     const ImVec2 o = viewport->Pos, size = viewport->Size;
     dl->AddRectFilled(o, ImVec2(o.x + size.x, o.y + size.y), PageInk::Shade);
-    const float pad = 48.0f * px, title_size = 50.0f * px, row_h = 92.0f * px, gap = 8.0f * px;
+    const float pad = 48.0f * px, title_size = 44.0f * px, row_h = 92.0f * px, gap = 8.0f * px;
     const float panel_w = std::min(size.x - 80.0f * px, 1360.0f * px);
-    const float top = o.y + 30.0f * px, bottom = o.y + size.y - 250.0f * px;
+    const float top = o.y + 24.0f * px, bottom = o.y + size.y - 66.0f * px;
     const float x0 = o.x + (size.x - panel_w) * 0.5f, x1 = x0 + panel_w;
     GoldPanel(dl, ImVec2(x0, top), ImVec2(x1, bottom), px);
     const char* title = "TROPHIES";
-    PageText(dl, title_font, title_size, ImVec2(o.x + (size.x - TextWidth(title_font, title_size, title)) * 0.5f, top + pad - 18.0f * px),
+    PageText(dl, HeadingFont(), title_size, ImVec2(o.x + (size.x - TextWidth(HeadingFont(), title_size, title)) * 0.5f, top + pad - 14.0f * px),
              title, PageInk::Title);
     int got = 0, by_grade[4] = {}, of_grade[4] = {};
     for (const Trophy& t : list) {
@@ -1241,7 +1383,6 @@ void TrophyListBox() {
     }
     const float rule_y = top + pad + title_size + 2.0f * px;
     Rule(dl, x0 + panel_w * 0.25f, x1 - panel_w * 0.25f, rule_y, px);
-    std::string help;
     if (list.empty()) {
         const char* none = "The trophy list appears once the game has started.";
         PageText(dl, text_font, 30.0f * px, ImVec2(o.x + (size.x - TextWidth(text_font, 30.0f * px, none)) * 0.5f, rule_y + 60.0f * px),
@@ -1261,11 +1402,12 @@ void TrophyListBox() {
                           PageInk::GoldHi);
 
         trophy_focus = std::clamp(trophy_focus, 0, int(list.size()) - 1);
-        const float list_top = bar_y + 26.0f * px, list_bottom = bottom - pad * 0.6f;
+        const float list_top = bar_y + 26.0f * px, list_bottom = bottom - 108.0f * px;
         const int fit = std::max(1, int((list_bottom - list_top + gap) / (row_h + gap)));
         const int first = std::clamp(trophy_focus - fit / 2, 0, std::max(0, int(list.size()) - fit));
-        const float rx0 = x0 + pad, rx1 = x1 - pad;
-        dl->PushClipRect(ImVec2(rx0 - 40 * px, list_top), ImVec2(rx1 + 40 * px, list_bottom), true);
+        std::string full; // the chosen one's name, when its row cannot hold it
+        const float rx0 = x0 + pad + 74.0f * px, rx1 = x1 - pad - 74.0f * px;
+        dl->PushClipRect(ImVec2(x0, list_top), ImVec2(x1, list_bottom), true);
         for (int i = first; i < int(list.size()) && i < first + fit; ++i) {
             const Trophy& t = list[size_t(i)];
             const bool focus = i == trophy_focus;
@@ -1279,7 +1421,10 @@ void TrophyListBox() {
             const ImU32 ink = t.unlocked || focus ? PageInk::Text : PageInk::TextDim;
             // The name on one line (cut with an ellipsis when long), what it takes under it.
             std::string name = t.title;
-            const float ns = 25.0f * px, ds = 22.0f * px;
+            float ns = 25.0f * px;
+            const float ds = 22.0f * px;
+            while (ns > 20.0f * px && TextWidth(text_font, ns, name.c_str()) > wrap) ns -= px;
+            if (focus && TextWidth(text_font, ns, name.c_str()) > wrap) full = name;
             while (name.size() > 4 && TextWidth(text_font, ns, name.c_str()) > wrap) name.resize(name.size() - 4), name += "...";
             PageText(dl, text_font, ns, ImVec2(tx, y + 14.0f * px), name.c_str(), ink);
             PageText(dl, text_font, ds, ImVec2(tx, y + 50.0f * px), t.detail.c_str(), t.unlocked ? PageInk::Help : PageInk::TextDim);
@@ -1289,20 +1434,28 @@ void TrophyListBox() {
             const std::string grade = Upper(GradeName(t.grade));
             PageText(dl, text_font, ds * 0.9f, ImVec2(b.x - 40.0f * px - TextWidth(text_font, ds * 0.9f, grade.c_str()), y + 50.0f * px),
                      grade.c_str(), GradeInk(t.grade, t.unlocked ? 255 : 0xb0));
-            if (focus) help = t.title;
         }
         dl->PopClipRect();
+        if (!full.empty()) {
+            const std::vector<std::string> lines = WrapText(full, 22.0f * px, x1 - x0 - 420.0f * px);
+            float ly = bottom - 90.0f * px - 24.0f * px * float(lines.size() - 1);
+            for (const std::string& line : lines) {
+                PageText(dl, text_font, 22.0f * px, ImVec2(o.x + (size.x - TextWidth(text_font, 22.0f * px, line.c_str())) * 0.5f, ly), line.c_str(), PageInk::Help);
+                ly += 24.0f * px;
+            }
+        }
         // Arrows when there is more above or below.
-        const float cx = o.x + size.x * 0.5f, t = 10.0f * px;
+        const float cx = o.x + size.x * 0.5f, t = 10.0f * px, list_end = list_top + float(fit) * (row_h + gap) - gap;
         if (first > 0)
             dl->AddTriangleFilled(ImVec2(cx, list_top - 18.0f * px), ImVec2(cx - t, list_top - 6.0f * px),
                                   ImVec2(cx + t, list_top - 6.0f * px), PageInk::GoldHi);
         if (first + fit < int(list.size()))
-            dl->AddTriangleFilled(ImVec2(cx, list_bottom + 16.0f * px), ImVec2(cx + t, list_bottom + 4.0f * px),
-                                  ImVec2(cx - t, list_bottom + 4.0f * px), PageInk::GoldHi);
+            dl->AddTriangleFilled(ImVec2(cx, list_end + 18.0f * px), ImVec2(cx + t, list_end + 6.0f * px),
+                                  ImVec2(cx - t, list_end + 6.0f * px), PageInk::GoldHi);
     }
     const Hint hints[2] = {{Button::UpDown, "Scroll"}, {Button::Circle, "Back"}};
-    PageFooter(dl, o, size, px, help, hints, 2, "Keyboard: arrow keys, Page Up/Down, Esc or F2");
+    WindowHints(dl, ImVec2(o.x + size.x * 0.5f, bottom - 38.0f * px), px, hints, 2);
+    KeysNote(dl, o, size, bottom + 26.0f * px, px, "Keyboard: arrow keys, Page Up/Down, Esc or F2");
     ImGui::End();
     ImGui::PopStyleVar();
 }
@@ -1321,12 +1474,12 @@ void ManualBox() {
     ImDrawList* dl = ImGui::GetWindowDrawList();
     const ImVec2 o = viewport->Pos, size = viewport->Size;
     dl->AddRectFilled(o, ImVec2(o.x + size.x, o.y + size.y), PageInk::Shade);
-    const float panel_w = std::min(size.x - 80.0f * px, 1100.0f * px), panel_h = 420.0f * px;
+    const float panel_w = std::min(size.x - 80.0f * px, 1100.0f * px), panel_h = 440.0f * px;
     const float x0 = o.x + (size.x - panel_w) * 0.5f, top = o.y + (size.y - 190.0f * px - panel_h) * 0.5f;
     GoldPanel(dl, ImVec2(x0, top), ImVec2(x0 + panel_w, top + panel_h), px);
-    const float title_size = 50.0f * px;
+    const float title_size = 44.0f * px;
     const char* title = "SOFTWARE MANUAL";
-    PageText(dl, title_font, title_size, ImVec2(o.x + (size.x - TextWidth(title_font, title_size, title)) * 0.5f, top + 46.0f * px),
+    PageText(dl, HeadingFont(), title_size, ImVec2(o.x + (size.x - TextWidth(HeadingFont(), title_size, title)) * 0.5f, top + 40.0f * px),
              title, PageInk::Title);
     Rule(dl, x0 + panel_w * 0.22f, x0 + panel_w * 0.78f, top + 46.0f * px + title_size + 8.0f * px, px);
     auto centred = [&](const char* text, float y, float text_size, ImU32 ink) {
@@ -1336,8 +1489,8 @@ void ManualBox() {
     centred("Switch to it to read (Alt+Tab), then come back here.", top + 210.0f * px, 28.0f * px, PageInk::Help);
     centred(manual_url.c_str(), top + 290.0f * px, 24.0f * px, PageInk::TextDim);
     const Hint hints[2] = {{Button::Cross, "Open again"}, {Button::Circle, "Back to the game"}};
-    PageFooter(dl, o, size, px, "KOEI TECMO's online manual for Deception IV: The Nightmare Princess.", hints, 2,
-               "Keyboard: Enter, Esc");
+    WindowHints(dl, ImVec2(o.x + size.x * 0.5f, top + panel_h - 40.0f * px), px, hints, 2);
+    KeysNote(dl, o, size, top + panel_h + 26.0f * px, px, "Keyboard: Enter, Esc");
     ImGui::End();
     ImGui::PopStyleVar();
 }
@@ -1355,7 +1508,7 @@ void ExitPromptBox() {
     const ImVec2 o = viewport->Pos, size = viewport->Size;
     dl->AddRectFilled(o, ImVec2(o.x + size.x, o.y + size.y), PageInk::Shade);
 
-    const float row_h = 50.0f * px, pad = 50.0f * px, question_size = 36.0f * px, text_size = 34.0f * px;
+    const float row_h = 50.0f * px, pad = 50.0f * px, question_size = 32.0f * px, text_size = 30.0f * px;
     const bool restart = !exit_restart.empty();
     std::vector<const char*> notes;
     if (restart) notes = {exit_restart.c_str(), "Anything you haven't saved in the game will be lost."};
@@ -1367,12 +1520,12 @@ void ExitPromptBox() {
     float widest = 0.0f;
     for (const char* text : notes) widest = std::max(widest, TextWidth(text_font, note_size, text) + pad * 2.0f);
     const float panel_w = std::min(size.x - 80.0f * px, std::max(820.0f * px, widest));
-    const float panel_h = pad * 2.0f + question_size + notes_h + 60.0f * px + row_h * 2.0f;
+    const float panel_h = pad * 2.0f + question_size + notes_h + 60.0f * px + row_h * 2.0f + 50.0f * px;
     const float x0 = o.x + (size.x - panel_w) * 0.5f, x1 = x0 + panel_w;
     const float top = o.y + (size.y - panel_h) * 0.45f;
     GoldPanel(dl, ImVec2(x0, top), ImVec2(x1, top + panel_h), px);
 
-    const char* question = exit_sixty ? "Turn on 60 FPS?" : restart ? "Restart the game to apply your changes?" : "Exit Deception?";
+    const char* question = exit_sixty ? "Turn on 60 FPS?" : restart ? "Restart the game to apply your changes?" : "Exit the game?";
     PageText(dl, text_font, question_size,
              ImVec2(o.x + (size.x - TextWidth(text_font, question_size, question)) * 0.5f, top + pad), question);
 
@@ -1400,8 +1553,8 @@ void ExitPromptBox() {
         y += row_h;
     }
 
-    const Hint hints[3] = {{Button::UpDown, "Choose"}, {Button::Cross, "Confirm"}, {Button::Circle, "Cancel"}};
-    PageFooter(dl, o, size, px, std::string(), hints, 3, "Keyboard: arrow keys, Enter, Esc");
+    const Hint hints[2] = {{Button::Cross, "Confirm"}, {Button::Circle, "Cancel"}};
+    WindowHints(dl, ImVec2(o.x + size.x * 0.5f, top + panel_h - 40.0f * px), px, hints, 2);
     ImGui::End();
     ImGui::PopStyleVar();
 }
@@ -2115,7 +2268,7 @@ void Init(const Vulkan::Instance& instance, vk::Format format, u32 image_count) 
     info.QueueFamily = instance.GetGraphicsQueueFamilyIndex();
     info.Queue = instance.GetGraphicsQueue();
     // The font atlas plus the save list pictures (up to 33, and a closed list's until freed).
-    info.DescriptorPoolSize = 80;
+    info.DescriptorPoolSize = 96;
     info.MinImageCount = std::max(image_count, 2u);
     info.ImageCount = std::max(image_count, 2u);
     info.UseDynamicRendering = true;
@@ -2404,6 +2557,7 @@ void Render(vk::CommandBuffer cmdbuf, vk::ImageView view, vk::Extent2D extent) {
     UpdateSplashTexture();
     UpdateScreenshotTexture();
     UpdateChoiceTextures();
+    UpdateArt();
     ImGui_ImplVulkan_NewFrame();
     ImGui::NewFrame();
     DrawWindows();
