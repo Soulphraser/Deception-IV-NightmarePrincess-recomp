@@ -7,6 +7,7 @@
 #include <string.h>
 #include <math.h>
 #include <ctype.h>
+#include <time.h>
 #ifdef _WIN32
 #include <windows.h>
 #else
@@ -150,6 +151,293 @@ static void skip_carry_over(unsigned char *image) {
     write_code(image+ASK,answer_no,sizeof(answer_no));
 }
 
+/* ---- The game's pace: what keeps to 30 steps a second when the game runs at 60, and the log lines
+ * that show it. The hooks are in place at 30 too, where they only count, so that a log of each can be
+ * laid side by side. */
+static unsigned char *game_image;
+static int game_sixty;
+static int32_t game_frame(void) { int32_t n; memcpy(&n,game_image+0xab5168,4); return n; } /* frames run so far */
+static double seconds_now(void) {
+    struct timespec t;
+    timespec_get(&t,TIME_UTC);
+    return (double)t.tv_sec+(double)t.tv_nsec*1e-9;
+}
+static const char *log_time(void) {
+    static char text[16];
+    const time_t now=time(NULL);
+    const struct tm *local=localtime(&now);
+    if (!local || !strftime(text,sizeof(text),"[%H:%M:%S]",local)) text[0]=0;
+    return text;
+}
+
+/* Of the steps something takes once a frame, true for those to leave out: at 60 every second one. */
+static int off_frame(const void *thing) {
+    static struct { const void *thing; int32_t frame; } taken[1024]; /* by address; the frame of its last step */
+    if (!game_sixty) return 0;
+    const int32_t frame=game_frame();
+    const size_t slot=((uintptr_t)thing>>4)%(sizeof(taken)/sizeof(*taken));
+    if (taken[slot].thing==thing && frame-taken[slot].frame==1) return 1;
+    taken[slot].thing=thing;
+    taken[slot].frame=frame;
+    return 0;
+}
+
+static struct pace {
+    double since; int32_t since_frame;
+    unsigned trap_calls, trap_steps, movie_calls, movie_steps, script_calls, script_steps, steps;
+    double step_gaps; unsigned gaps;
+} pace;
+
+/* The menus and the HUD are Scaleform (Flash) movies of 30 frames a second. Each screen's code advances its
+ * movies once a frame (0x223c50) and takes one as finished when that left its frame number as it was
+ * (0x224160). At 60 an advance of half a frame does so every other time: animations were cut short, and
+ * the HP bar's shake started over for ever. So a movie advances a whole frame every second time, and what
+ * the last advance found stands in between. A movie just sent to another frame (`before` -1) advances at
+ * once, as at 30. */
+struct ui_movie { void *movie; int32_t playing, unused, before, after; };
+static ABI void ui_advance(struct ui_movie *m, float seconds) {
+    if (!m->movie) return;
+    ++pace.movie_calls;
+    if (seconds<0.02f) {
+        if (off_frame(m) && m->before!=-1) return;
+        seconds*=2;
+    }
+    ++pace.movie_steps;
+    ABI int32_t (*const frame_of)(void *)=(ABI int32_t (*)(void *))(uintptr_t)(game_image+0x5166d0);
+    m->before=frame_of(m->movie);
+    if (m->playing) {
+        void *const *const table=*(void *const **)m->movie;
+        ((ABI void (*)(void *,float))(uintptr_t)table[6])(m->movie,seconds);
+    }
+    m->after=frame_of(m->movie);
+}
+
+/* Characters' actions, traps, the stages' doors and machines, and the story scenes are scripts that run on
+ * until their next frame, and count time in frames. */
+static ABI int (*script_original)(void *, float);
+static ABI int (*story_original)(void *);
+static ABI void (*portrait_original)(void *);
+static ABI void (*traps_original)(void *);
+static ABI void (*traps_late_original)(void *);
+static ABI void (*ai_original)(float);
+static ABI void (*footstep_original)(void *, void *);
+
+/* 0x3770, a character's: adds up `frames` (1, less in slow motion) and runs the script for each whole one,
+ * for each two at 60 (see the edits below); and in any case on an action's first frame, which then is to
+ * count as one. */
+static ABI int script_step(void *script, float frames) {
+    int32_t ran; float *const sum=(float *)((char *)script+0x10);
+    memcpy(&ran,(char *)script+0xc,4);
+    if (game_sixty && !ran && frames>=1 && *sum<1) *sum=1;
+    if (frames>=1) { ++pace.script_calls; if (*sum+frames>=(game_sixty ? 2 : 1)) ++pace.script_steps; }
+    return script_original(script,frames);
+}
+/* 0x150660, a story scene's; it returns whether there is more to come. */
+static ABI int story_step(void *script) {
+    int32_t ended;
+    memcpy(&ended,(char *)script+4,4);
+    return !ended && off_frame(script) ? 1 : story_original(script);
+}
+/* 0x1d41f0, the fades and moves of a story scene's portrait, in frames. */
+static ABI void portrait_step(void *portrait) { if (!off_frame(portrait)) portrait_original(portrait); }
+
+/* 0x2c22f0, the enemies' decisions: whole frames, none in slow motion. */
+static ABI void ai_step(float frames) {
+    static const char ai;
+    ai_original(frames>=1 && off_frame(&ai) ? 0 : frames);
+}
+
+/* "Gimmick_Single_Door" for a trap's number: that gives its script's (0x7332a0), that a file's (0x731280,
+ * without the numbers 200 to 258), and that the file's path (0xb76bd0). */
+static const char *script_name(int32_t id) {
+    static char name[48];
+    snprintf(name,sizeof(name),"trap %d",id);
+    int32_t kind[7]={0}, script=-1;
+    for (int i=0;i<363;++i) {
+        memcpy(kind,game_image+0x7332a0+sizeof(kind)*(size_t)i,sizeof(kind));
+        if (kind[0]==id) { script=kind[3]; break; }
+    }
+    if (script<0 || script>=500) return name;
+    uint32_t file, of;
+    memcpy(&file,game_image+0x731280+4*(size_t)(script>199 ? script-59 : script),4);
+    for (size_t i=0;i<242;++i) {
+        const char *path;
+        memcpy(&of,game_image+0xb76bd0+16*i+8,4);
+        if (of!=file) continue;
+        memcpy(&path,game_image+0xb76bd0+16*i,8);
+        const char *const last=path ? strrchr(path,'/') : NULL;
+        if (!last) return name;
+        snprintf(name,sizeof(name),"%s",last+1);
+        char *const end=strstr(name,"_scr.bin");
+        if (end) *end=0;
+        return name;
+    }
+    return name;
+}
+
+/* The log's lines on a battle: the room the player is in, each trap, door and machine as it goes from one
+ * state to the next and how long that took, and once a minute how fast everything ran. */
+static void log_battle(const unsigned char *traps) {
+    static struct { const void *actor; uint32_t serial; int32_t id, state; double since; } known[256];
+    static int32_t room=-2;
+    static double lines_since; static unsigned lines;
+    const double now=seconds_now();
+    const unsigned char *stage, *current;
+    int32_t in=-1;
+    memcpy(&stage,game_image+0xbc88a0,8);
+    if (stage) {
+        uint32_t index;
+        memcpy(&index,stage+0xa4,4);
+        memcpy(&current,stage+index*8ull+8,8);
+        if (current) memcpy(&in,current,4);
+    }
+    if (in!=room) printf("%s Room: %d\n",log_time(),room=in);
+
+    if (now-lines_since>60) { lines_since=now; lines=0; }
+    const unsigned char *list, *actor=NULL;
+    memcpy(&list,traps+8,8);
+    if (list) memcpy(&actor,list+0x20,8);
+    for (int n=0; actor && n<512; ++n, memcpy(&actor,actor+0x50b0,8)) {
+        uint32_t serial; int32_t id, state;
+        memcpy(&id,actor+0x198,4);
+        memcpy(&serial,actor+0x144,4);
+        memcpy(&state,actor+0x1b0,4);
+        size_t slot=0; /* the game takes them from a pool, so the same addresses come back */
+        while (slot<sizeof(known)/sizeof(*known) && known[slot].actor && known[slot].actor!=actor) ++slot;
+        if (slot==sizeof(known)/sizeof(*known)) continue;
+        if (known[slot].actor==actor && known[slot].serial==serial && known[slot].id==id) {
+            if (known[slot].state==state) continue;
+            if (++lines<=150) printf("%s Trap: %s: state %d for %.2f s, now %d\n",log_time(),script_name(id),known[slot].state,now-known[slot].since,state);
+        }
+        known[slot].actor=actor; known[slot].id=id; known[slot].serial=serial; known[slot].state=state; known[slot].since=now;
+    }
+
+    const int32_t frame=game_frame();
+    const double passed=now-pace.since;
+    if (passed>=60) {
+        if (passed<90) {
+            const double fps=(frame-pace.since_frame)/passed;
+            const double traps_a_second=pace.trap_calls ? fps*pace.trap_steps/pace.trap_calls : 0;
+            const double movies=pace.movie_calls ? fps*pace.movie_steps/pace.movie_calls : 0;
+            const double scripts=pace.script_calls ? fps*pace.script_steps/pace.script_calls : 0;
+            printf("%s Speed: %.1f FPS; steps a second: traps and doors %.1f, characters %.1f, menus and HUD %.1f (30 is right); "
+                   "%u footsteps, one every %.2f s\n",log_time(),fps,traps_a_second,scripts,movies,pace.steps,pace.gaps ? pace.step_gaps/pace.gaps : 0);
+            if (fps>29 && (traps_a_second>33 || scripts>33 || movies>33)) printf("%s Speed: WARNING: something above runs too fast\n",log_time());
+        }
+        memset(&pace,0,sizeof(pace));
+        pace.since=now;
+        pace.since_frame=frame;
+    }
+}
+
+/* 0x110190, the traps and all that works like them (their hits, scripts and movements), and 0x110210, their
+ * second pass in the same frame. On a frame left out they hold still but have to be drawn, which is what they
+ * do in the pause menu; two bits of a trap's flags (+0x1b8) ask for that: 2, as if paused, and 0x40, also
+ * while a special scene stops the rest. The buttons pressed on a frame left out count for the next. */
+static int traps_off;
+static void hold_traps(unsigned char *manager, void (*pass)(unsigned char *manager)) {
+    static struct { unsigned char *trap; uint32_t serial, flags; } held[512];
+    unsigned char *list, *trap=NULL;
+    int n=0;
+    memcpy(&list,manager+8,8);
+    if (!list) return;
+    for (memcpy(&trap,list+0x20,8); trap && n<512; memcpy(&trap,trap+0x50b0,8)) {
+        held[n].trap=trap;
+        memcpy(&held[n].serial,trap+0x144,4);
+        memcpy(&held[n].flags,trap+0x1b8,4);
+        const uint32_t flags=held[n++].flags|0x42;
+        memcpy(trap+0x1b8,&flags,4);
+    }
+    pass(manager);
+    while (n--) { /* one that has gone in between may already be another */
+        uint32_t serial;
+        memcpy(&serial,held[n].trap+0x144,4);
+        if (serial==held[n].serial) memcpy(held[n].trap+0x1b8,&held[n].flags,4);
+    }
+}
+static void draw_traps(unsigned char *manager) {
+    void *list;
+    memcpy(&list,manager+8,8);
+    ((ABI void (*)(void *))(uintptr_t)(game_image+0x120130))(list);
+}
+static void draw_traps_late(unsigned char *manager) { traps_late_original(manager); }
+static ABI void traps_step(void *traps) {
+    static const char one; static uint32_t missed;
+    uint32_t pressed;
+    unsigned char *const buttons=game_image+0xbcae58;
+    traps_off=off_frame(&one);
+    ++pace.trap_calls;
+    memcpy(&pressed,buttons,4);
+    if (traps_off) { missed=pressed; hold_traps(traps,draw_traps); return; }
+    ++pace.trap_steps;
+    const uint32_t both=pressed|missed;
+    missed=0;
+    memcpy(buttons,&both,4);
+    traps_original(traps);
+    memcpy(buttons,&pressed,4);
+    log_battle(traps);
+}
+static ABI void traps_late_step(void *traps) {
+    if (traps_off) hold_traps(traps,draw_traps_late); else traps_late_original(traps);
+}
+
+/* 0xd9bf0, a footstep's sound: the time between the steps of one character, for the log. */
+static ABI void footstep(void *sounds, void *character) {
+    static struct { const void *character; double at; } last[64];
+    const size_t slot=((uintptr_t)character>>8)%64;
+    const double now=seconds_now(), gap=now-last[slot].at;
+    ++pace.steps;
+    if (last[slot].character==character && gap<1) { pace.step_gaps+=gap; ++pace.gaps; }
+    last[slot].character=character;
+    last[slot].at=now;
+    footstep_original(sounds,character);
+}
+
+/* Sends the function at `at` to `to`; what comes back calls the original, whose first `size` bytes (whole
+ * instructions, none relative to rip) have moved. */
+static void *hook(unsigned char **stubs, unsigned char *at, size_t size, uintptr_t to) {
+    static const unsigned char absolute[6]={0xff,0x25}; /* jmp [rip+0] */
+    unsigned char *const enter=*stubs, *const original=enter+14;
+    const uint64_t target=to, back=(uint64_t)(uintptr_t)(at+size);
+    memcpy(enter,absolute,6); memcpy(enter+6,&target,8);
+    memcpy(original,at,size);
+    memcpy(original+size,absolute,6); memcpy(original+size+6,&back,8);
+    *stubs=original+size+14;
+    unsigned char jump[5]={0xe9};
+    const int32_t rel=(int32_t)(enter-(at+5));
+    memcpy(jump+1,&rel,4);
+    write_code(at,jump,sizeof(jump));
+    return original;
+}
+/* False, with nothing changed, for another eboot build. */
+static int pace_hooks(unsigned char *image) {
+    static const struct { uint32_t at; unsigned char size, code[16]; } known[]={
+        {0x3770,8,{0x55,0x48,0x89,0xe5,0x41,0x57,0x41,0x56}},
+        {0x110190,9,{0x55,0x48,0x89,0xe5,0x53,0x50,0x48,0x89,0xfb}},
+        {0x110210,7,{0x48,0x8b,0x7f,0x08,0x48,0x85,0xff}},
+        {0x2c22f0,6,{0x55,0x48,0x89,0xe5,0x53,0x50}},
+        {0x150660,6,{0x55,0x48,0x89,0xe5,0x41,0x56}},
+        {0x1d41f0,6,{0x55,0x41,0x57,0x41,0x56,0x53}},
+        {0xd9bf0,8,{0x55,0x48,0x89,0xe5,0x41,0x57,0x41,0x56}},
+        {0x223c50,15,{0x55,0x48,0x89,0xe5,0x53,0x50,0x48,0x89,0xfb,0x48,0x8b,0x3b,0x48,0x85,0xff}},
+    };
+    for (size_t i=0;i<sizeof(known)/sizeof(*known);++i) if (memcmp(image+known[i].at,known[i].code,known[i].size)) return 0;
+    unsigned char *stubs=runtime_image_map(4096,PROT_READ|PROT_WRITE|PROT_EXEC);
+    const int64_t reach=(int64_t)(stubs-image);
+    if (!stubs || reach!=(int32_t)reach) return 0;
+#define HOOK(i,original,to) original=(__typeof__(original))(uintptr_t)hook(&stubs,image+known[i].at,known[i].size,(uintptr_t)(to))
+    HOOK(0,script_original,script_step);
+    HOOK(1,traps_original,traps_step);
+    HOOK(2,traps_late_original,traps_late_step);
+    HOOK(3,ai_original,ai_step);
+    HOOK(4,story_original,story_step);
+    HOOK(5,portrait_original,portrait_step);
+    HOOK(6,footstep_original,footstep);
+#undef HOOK
+    hook(&stubs,image+known[7].at,known[7].size,(uintptr_t)ui_advance);
+    return 1;
+}
+
 /* settings.ini game_fps=60 (experimental): the engine's own 60 FPS mode, which the game leaves off. Its
  * time object (0xab5108) has a mode at +0x58, 2 for 30 FPS and 1 for 60, that sets the flip rate and
  * that frame counts, key repeats and per-frame speeds follow, and a step in seconds at +0x10 that the
@@ -159,6 +447,7 @@ static void skip_carry_over(unsigned char *image) {
  * of the current rate, to the sound in 30ths of a second, so the sound's three calls keep the 30. One
  * screen (mode 0x20) turns its frames into seconds with a 1/30 of its own. */
 static void sixty_fps(unsigned char *image) {
+    const int hooked=pace_hooks(image);
     static const struct { uint32_t at; unsigned char size, original[16], changed[16]; } edits[]={
         {0x1e02e,7,{0xc7,0x43,0x58,0x02,0x00,0x00,0x00},{0xc7,0x43,0x58,0x01,0x00,0x00,0x00}},   /* the mode */
         {0x1f586,5,{0x83,0xf8,0x01,0x74,0x1b},{0x83,0xf8,0x01,0x90,0x90}},                       /* the flip rate */
@@ -168,6 +457,7 @@ static void sixty_fps(unsigned char *image) {
         {0x871148,4,{0x00,0x00,0x70,0x42},{0x00,0x00,0xf0,0x41}},                                 /* 60 to 30 */
         {0x871168,4,{0x00,0x00,0x70,0x42},{0x00,0x00,0xf0,0x41}},
         {0x872a70,4,{0x89,0x88,0x08,0x3d},{0x89,0x88,0x88,0x3c}},                                 /* 1/30 to 1/60 */
+        {0x86ed2c,8,{0x00,0x00,0x80,0x3f,0x00,0x00,0x80,0xbf},{0x00,0x00,0x00,0x40,0x00,0x00,0x00,0xc0}}, /* a character's script runs every second frame */
         {0x89c710,8,{0x89,0x88,0x08,0x3d,0x89,0x88,0x08,0x3d},{0x89,0x88,0x88,0x3c,0x89,0x88,0x88,0x3c}},   /* the menus' and HUD's animations: a fixed 1/30 s a frame */
         {0xbeff4,3,{0x83,0xf8,0x1e},{0x83,0xf8,0x3c}},                                              /* play time: 30 frames to the second */
         {0xbf009,4,{0x48,0xc1,0xee,0x24},{0x48,0xc1,0xee,0x25}},                                    /* (its divisions by 30, now 60) */
@@ -185,19 +475,67 @@ static void sixty_fps(unsigned char *image) {
         {0x8925f0,16,{0x89,0x88,0x08,0x3d,0x89,0x88,0x08,0x3d,0x89,0x88,0x08,0x3d,0x89,0x88,0x08,0x3d},{0x89,0x88,0x88,0x3c,0x89,0x88,0x88,0x3c,0x89,0x88,0x88,0x3c,0x89,0x88,0x88,0x3c}},
     };
     if (deception_game_fps()!=60) return;
+    if (!hooked) { puts("Frame rate: not the code this runner knows; it stays at 30 FPS"); return; }
     for (size_t i=0;i<sizeof(edits)/sizeof(*edits);++i)
         if (memcmp(image+edits[i].at,edits[i].original,edits[i].size)) { puts("Frame rate: not the code this runner knows; it stays at 30 FPS"); return; }
     for (size_t i=0;i<sizeof(edits)/sizeof(*edits);++i) write_code(image+edits[i].at,edits[i].changed,edits[i].size);
+    game_sixty=1;
     puts("Frame rate: 60 FPS (experimental, settings.ini game_fps=60)");
+}
+
+/* DECEPTION_TRACE_ENTRY=<offset>:<size>[,...] (hex offset, decimal size): logs each call of a function: the
+ * game's frame, its first three arguments and where it was called from. `size` bytes of whole instructions,
+ * 5 or more and none relative to rip, are moved from its start. A development aid. */
+static ABI void trace_entry(uint64_t at, uint64_t a, uint64_t b, uint64_t c, uint64_t from) {
+    int32_t frame;
+    memcpy(&frame,game_image+0xab5168,4);
+    printf("Entry: %d 0x%llx %llx %llx %llx from 0x%llx\n",frame,(unsigned long long)at,(unsigned long long)a,
+           (unsigned long long)b,(unsigned long long)c,(unsigned long long)(from-(uint64_t)(uintptr_t)game_image));
+}
+static void trace_entries(unsigned char *image) {
+    const char *list=getenv("DECEPTION_TRACE_ENTRY");
+    if (!list || !*list) return;
+    unsigned char *p=runtime_image_map(65536,PROT_READ|PROT_WRITE|PROT_EXEC);
+    for (const char *s=list; *s;) {
+        char *end;
+        const uint64_t site=strtoull(s,&end,16);
+        if (end==s || *end!=':') break;
+        const size_t size=strtoul(end+1,&end,10);
+        s=*end ? end+1 : end;
+        if (size<5 || size>40) continue;
+        unsigned char *at=image+site;
+        const uint64_t stub=(uint64_t)(uintptr_t)p, logger=(uint64_t)(uintptr_t)trace_entry, back=(uint64_t)(uintptr_t)(at+size);
+        /* push rax,rcx,rdx,rsi,rdi,r8,r9,r10,r11; sub rsp,32; movups [rsp],xmm0; movups [rsp+16],xmm1 */
+        static const unsigned char save[]={0x50,0x51,0x52,0x56,0x57,0x41,0x50,0x41,0x51,0x41,0x52,0x41,0x53,0x48,0x83,0xec,0x20,
+                                           0x0f,0x11,0x04,0x24,0x0f,0x11,0x4c,0x24,0x10,
+                                           0x48,0x89,0xd1,0x48,0x89,0xf2,0x48,0x89,0xfe,       /* mov rcx,rdx; mov rdx,rsi; mov rsi,rdi */
+                                           0x4c,0x8b,0x44,0x24,0x68,0x48,0xbf};                /* mov r8,[rsp+104]; mov rdi,site */
+        memcpy(p,save,sizeof(save)); p+=sizeof(save);
+        memcpy(p,&site,8); p+=8;
+        *p++=0x48; *p++=0xb8; memcpy(p,&logger,8); p+=8; *p++=0xff; *p++=0xd0;                 /* mov rax,logger; call rax */
+        static const unsigned char restore[]={0x0f,0x10,0x04,0x24,0x0f,0x10,0x4c,0x24,0x10,0x48,0x83,0xc4,0x20,
+                                              0x41,0x5b,0x41,0x5a,0x41,0x59,0x41,0x58,0x5f,0x5e,0x5a,0x59,0x58};
+        memcpy(p,restore,sizeof(restore)); p+=sizeof(restore);
+        memcpy(p,at,size); p+=size;
+        *p++=0xff; *p++=0x25; memset(p,0,4); p+=4; memcpy(p,&back,8); p+=8;
+        unsigned char jump[5]={0xe9};
+        const int64_t to=(int64_t)(stub-(uint64_t)(uintptr_t)(at+5));
+        const int32_t rel=(int32_t)to;
+        if (to!=rel) { puts("Trace: stub out of rel32 reach"); continue; }
+        memcpy(jump+1,&rel,4);
+        write_code(at,jump,sizeof(jump));
+    }
 }
 
 /* loader.c, before the game's code starts: the changes to the image above, then the call traces. */
 void runtime_game_patch(unsigned char *image) {
+    game_image=image;
     title_entries(image);
     skip_intro(image);
     skip_carry_over(image);
     sixty_fps(image);
     poke(image);
+    trace_entries(image);
     const char *list=getenv("DECEPTION_TRACE_CALLS");
     if (!list || !*list) return;
     unsigned char *stubs=runtime_image_map(65536,PROT_READ|PROT_WRITE|PROT_EXEC), *p=stubs;

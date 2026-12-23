@@ -95,8 +95,24 @@ time object at 0xab5108 holds a mode at +0x58 (2 for 30 FPS, 1 for 60; the flip 
 repeat and about 30 functions follow it) and the step in seconds at +0x10, which the game writes as 1/30 at
 each frame. With the mode at 1 and the step at 1/60 the game keeps its speed: in a battle the run covers
 about 10.5 units a frame instead of 21 and the same distance over the same time, and held keys repeat every
-4 frames after 15 instead of 2 after 7. A screen that counts plain frames without asking for the mode would
-still run fast. The steps are fixed, so a PC that cannot hold 60 plays in slow motion.
+4 frames after 15 instead of 2 after 7. The steps are fixed, so a PC that cannot hold
+60 plays in slow motion.
+
+Much of the game counts plain frames, whatever the mode. `pace_hooks` keeps that at 30 steps a second:
+
+- Scripts (coroutines resumed once a frame, natives such as `Se::StepRequest` and `Time::GetTime` in the
+  tables at 0xb49960 and on) drive characters' actions with their footsteps (0x3770), story scenes (0x150660)
+  and every trap, door and stage machine (0x110190). Each runs every second frame. Traps have to be drawn on
+  the others too, so they then take the path they take in the pause menu.
+- The menus and the HUD are Flash movies of 30 frames a second (0x223c50). They advance a whole frame every
+  second time: a movie whose frame has not changed counts as finished.
+- The enemies' decisions take whole frames (0x2c22f0): 1 and 0 in turn.
+
+The hooks are there at 30 as well, where they only count. In a battle the log has the room (`Room:`), each
+trap, door or machine as it changes state and how long the last one took (`Trap:`), and once a minute the steps
+a second of traps, characters and menus and the time between footsteps (`Speed:`, with a warning when one is
+too fast). The same scene played at 30 and at 60 should give the same times. `DECEPTION_TRACE_ENTRY=<offset>:<size>`
+logs each call of a function with the game's frame number.
 
 ## Render resolution and aspect ratio
 
