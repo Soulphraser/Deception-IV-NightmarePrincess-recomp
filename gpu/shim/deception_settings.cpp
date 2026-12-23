@@ -113,6 +113,8 @@ void Set(Values& v, const std::string& key, const std::string& value) {
         v.anisotropy = level;
     } else if (key == "shadow_quality") {
         v.shadow_quality = value == "2" || value == "high" ? 2 : 1;
+    } else if (key == "recorder") {
+        v.recorder = Truthy(value);
     } else if (key == "update_check") {
         v.update_check = Truthy(value);
     } else if (key == "game_fps") {
@@ -167,6 +169,7 @@ std::vector<std::pair<std::string, std::string>> DisplayKeys() {
         {"game_fps", std::to_string(v.game_fps.load())},
         {"trophy_sound", v.trophy_sound ? "1" : "0"},
         {"update_check", v.update_check ? "1" : "0"},
+        {"recorder", v.recorder ? "1" : "0"},
         {"hdr", v.hdr ? "1" : "0"},
     };
 }
@@ -305,6 +308,7 @@ void Load() {
         {"DECEPTION_TROPHY_SOUND", "trophy_sound"},
         {"DECEPTION_GAME_FPS", "game_fps"},
         {"DECEPTION_UPDATE_CHECK", "update_check"},
+        {"DECEPTION_RECORDER", "recorder"},
     };
     for (const auto& [env, key] : env_keys) {
         if (const char* value = std::getenv(env); value && value[0]) {
@@ -356,6 +360,10 @@ extern "C" int deception_skip_intro(void) {
 
 extern "C" int deception_game_fps(void) {
     return DeceptionSettings::Get().startup_game_fps;
+}
+
+extern "C" int deception_recorder(void) {
+    return DeceptionSettings::Get().recorder.load(std::memory_order_relaxed) ? 1 : 0;
 }
 
 extern "C" int deception_hdr(void) {

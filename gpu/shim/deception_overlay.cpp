@@ -163,7 +163,7 @@ enum DisplayRow : int {
     RowSharpen, RowBrightness, RowContrast, RowSaturation, RowPictureReset,
     RowVolume, RowMute, RowSpeakers, RowTrophySound,
     RowIcons, RowDeadzone, RowVibration,
-    RowBackups, RowScreenshot, RowTrophies, RowUpdate, RowUpdateCheck, RowCount
+    RowBackups, RowScreenshot, RowTrophies, RowUpdate, RowUpdateCheck, RowRecorder, RowRecorderSave, RowCount
 };
 // The settings page's tabs (L1/R1, Q/E or the mouse) and the rows of each; display_row counts within
 // the tab shown. Both are guarded by imgui_mutex.
@@ -179,10 +179,16 @@ const std::array<DisplayTab, 5> DisplayTabs{{
                   RowBrightness, RowContrast, RowSaturation, RowSharpen, RowPictureReset}, 5, "Picture"},
     {"Audio", {RowVolume, RowMute, RowSpeakers, RowTrophySound}},
     {"Controls", {RowIcons, RowDeadzone, RowVibration}},
-    {"Extras", {RowTrophies, RowScreenshot, RowBackups, RowUpdate, RowUpdateCheck, RowGameFps}, 5, "Experimental"},
+    {"Extras", {RowTrophies, RowScreenshot, RowBackups, RowUpdate, RowUpdateCheck, RowRecorder, RowRecorderSave, RowGameFps}, 7, "Experimental"},
 }};
 int display_tab = 0;
 void OpenPrompt(std::string restart = {}, bool sixty = false);
+// The problem recorder's last 30 seconds, with a screenshot; false when it is off.
+bool SaveRecording() {
+    if (!runtime_recorder_save()) return false;
+    VideoCore::RequestScreenshot(VideoCore::ScreenshotRequest::GameOnly);
+    return true;
+}
 const std::vector<int>& TabRows() { return DisplayTabs[size_t(display_tab)].rows; }
 int startup_audio_channels = -1; ///< the speakers the game opened its sound with
 // The pages' fonts (InitImGui): headings, and rows and sentences.
@@ -503,6 +509,10 @@ void ChangeDisplayRow(int row, int delta) {
         break;
     case RowTrophySound: s.trophy_sound = !s.trophy_sound; break;
     case RowUpdateCheck: s.update_check = !s.update_check; break;
+    case RowRecorder: s.recorder = !s.recorder; break;
+    case RowRecorderSave: // Right, Enter or Cross
+        if (delta > 0) SaveRecording();
+        return;
     case RowUpdate: // Right, Enter or Cross: the newer release's page in the web browser, else checks now
         if (delta <= 0) return;
         if (DeceptionUpdate::Now() == DeceptionUpdate::Available) {
@@ -690,6 +700,18 @@ DisplayRowText DisplayRowAt(int row) {
             return {"Update", "Could not check", "GitHub did not answer. Check your connection and choose it to try again.", false};
         default: return {"Update", "Check now", "Asks GitHub whether there is a newer version.", false};
         }
+    case RowRecorder:
+        return {"Problem recorder", s.recorder ? "On" : "Off",
+                "For better bug reports. Keeps the last 30 seconds of what the game does in memory. When something looks "
+                "wrong, press F9 to save them."};
+    case RowRecorderSave: {
+        DisplayRowText text{"Save the last 30 seconds", "F9",
+                            s.recorder ? "Saves them with a screenshot to the log folder beside your saves. Attach that file to your bug report."
+                                       : "Turn on the problem recorder first.",
+                            false};
+        text.enabled = s.recorder;
+        return text;
+    }
     case RowUpdateCheck:
         return {"Check at start", s.update_check ? "On" : "Off",
                 "Looks for a newer version on GitHub each time the game starts and tells you when there is one. Nothing "
@@ -2204,6 +2226,7 @@ void DrawWindows() {
     }
     float corner = ImGui::GetMainViewport()->WorkPos.y + ImGui::GetMainViewport()->WorkSize.y - 12.0f * base_scale;
     TrophyCard();
+    if (ScreenshotCardActive()) corner -= 214.0f * ImGui::GetMainViewport()->Size.y / 1080.0f; // the notes go above its card
     if (NoticeActive() && !display_open && !exit_open && !trophies_open) { // their button hints use the bottom of the screen
         Notice(corner);
     }
@@ -2317,10 +2340,9 @@ bool HandleEvent(const SDL_Event& event) {
         VideoCore::RequestScreenshot(VideoCore::ScreenshotRequest::GameOnly);
         return true;
     }
-    // F9, in a test build: the recorder's last 30 seconds go to the log folder, with a screenshot.
+    // F9 with the problem recorder on: the last 30 seconds go to the log folder, with a screenshot.
     if (event.type == SDL_EVENT_KEY_DOWN && event.key.key == SDLK_F9 && !event.key.repeat && !text_entry_active &&
-        runtime_recorder_save()) {
-        VideoCore::RequestScreenshot(VideoCore::ScreenshotRequest::GameOnly);
+        SaveRecording()) {
         return true;
     }
     // F2 opens the Trophies page.

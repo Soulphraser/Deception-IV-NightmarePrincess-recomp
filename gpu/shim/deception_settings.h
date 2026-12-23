@@ -213,6 +213,8 @@ struct Values {
     std::atomic<bool> trophy_sound{true};
     /// Ask GitHub for a newer release as the game starts (key update_check; deception_update.cpp).
     std::atomic<bool> update_check{true};
+    /// Keep the last 30 seconds of the game for a problem report (key recorder; src/runtime_recorder.c).
+    std::atomic<bool> recorder{false};
     /// HDR output (key hdr, DECEPTION_HDR; off by default): the game is told the display takes
     /// BT.2020 PQ and switches its own output to HDR. Read once, before the game starts.
     bool startup_hdr = false;

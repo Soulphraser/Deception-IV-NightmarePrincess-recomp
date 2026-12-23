@@ -124,7 +124,7 @@ one of the above run at every frame, to see what it does.
 **The recorder** (src/runtime_recorder.c) keeps the last 30 seconds of the game frame by frame: room, characters,
 traps, screens, camera, buttons and which steps ran. F9 writes them to `<save>/log/recording-<time>.txt` with a
 screenshot. It marks a character that jumps to and fro, which also makes a `Recorder: WARNING` in the log. It is
-on in the test builds of the `60fps` branch (or with `DECEPTION_RECORDER=1`), never in a release.
+a setting, off by default (`recorder`, Settings > Extras).
 
 [source-machine-code](../source-machine-code/README.md) lists what is known of the game's functions and data.
 

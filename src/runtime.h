@@ -47,10 +47,9 @@ void runtime_game_identify(const char *title_id, const char *app_version, const 
 void runtime_game_patch(unsigned char *image);
 /* The script of a trap, door or machine by its number ("Trap_Pumpkin_Mask"); valid until the next call. */
 const char *runtime_game_trap_name(int32_t id);
-/* The test builds' recorder (runtime_recorder.c): a frame of the game, and a request to save the last 30 s. */
+/* The problem recorder (runtime_recorder.c, settings.ini recorder): a frame of the game, and a request to save the last 30 s. */
 void runtime_recorder_frame(const unsigned char *image, const unsigned char *traps, const unsigned char *screens, int traps_ran, int screens_ran);
 int runtime_recorder_save(void);
-int runtime_recorder_on(void);
 const char *runtime_import_name(const char *name);
 uintptr_t runtime_rwlock_resolve(const char *name);
 void runtime_rwlock_report(void);

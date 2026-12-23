@@ -24,6 +24,7 @@ This requires you to provide a decrypted dump of your own copy of the game. Only
 - **Settings in the game:** SETTINGS on the title menu, **Esc**, or hold **Select** (View, Back, Share) for 1.5
   seconds: display, picture, audio, controls and extras, in tabs. Works with the mouse too.
 - **Your controller's buttons on screen:** Xbox, Steam Deck, Nintendo Switch or PlayStation symbols, following the controller in use.
+- **60 FPS (experimental):** off by default, in Settings > Extras. The game was made for 30, so some things will break.
 - **Keyboard and any gamepad.** DualShock 4 and DualSense work as they are, Xbox-style pads by
   button position.
 - **Easy setup:** the same setup window on Windows and Linux. Choose your game and press Install; it can add a desktop shortcut (on Linux, an application menu entry), and **Add to Steam** puts the game in your Steam library.
@@ -45,10 +46,10 @@ shadPS4 is a general PS4 emulator, and this project builds on its video core. It
 - **One-step setup.** Point the setup at your PKG or dump (and optionally its update and DLC): it prepares the game, adds a shortcut or menu entry, and that's it. No emulator settings or game list to manage.
 - **Portable.** Saves, settings, logs and shader caches stay in the game's folders; nothing goes to `%APPDATA%`.
 - **In-game settings** (Esc, or hold Select or Start; keyboard, controller or mouse): window, picture, volume, controls and more, changed while you play, on a page styled like the game's own menus.
-- **Only options that work for this game.** No frame rate unlock that would speed the game up, no HDR switch it cannot use.
+- **Only options that work for this game.** No HDR switch it cannot use.
 - **Help when it breaks.** A crash keeps its log and says where it is; a freeze writes what every thread was doing.
 
-What it does not change: the game still runs at its native 30 FPS (see [Frame rate](#frame-rate)) and in 16:9, as it does on PS4 and on shadPS4.
+What it does not change: the game runs at its native 30 FPS unless you turn on the experimental 60 FPS mode (see [Frame rate](#frame-rate)), and in 16:9, as it does on PS4 and on shadPS4.
 
 ## Requirements
 
@@ -174,8 +175,9 @@ clicks the touchpad. The keyboard works alongside a gamepad:
 | SETTINGS / EXIT GAME (title menu)            | in place of UPLOAD DATA / DOWNLOAD DATA, which need PSN |
 | **F12**                                      | screenshot                                    |
 | **F3**                                       | FPS counter on or off                         |
+| **F9**                                       | saves the last 30 seconds (problem recorder on) |
 | **F2**                                       | Trophies page                                 |
-| **F4**, or **Select**+**Start**              | asks "Exit Deception?" (No is selected first) |
+| **F4**, or **Select**+**Start**              | asks "Exit the game?" (No is selected first) |
 | **Alt+F4**                                   | closes the game without confirmation          |
 
 ## When something goes wrong
@@ -184,6 +186,8 @@ The game logs to `deception.log` in the `log` folder of your save folder: your P
 says so and keeps that log as `crash-<date>-<time>.log` in the same folder; attach that file when
 you report the problem. If the picture freezes, leave the game running for half a minute before
 closing it: after 20 seconds without a new frame it writes what every thread is doing to the log.
+
+**For a better report**, turn on **Settings > Extras > Problem recorder** (off by default). It keeps the last 30 seconds of what the game does in memory; press **F9** right after something looks wrong and they are saved as `recording-<date>-<time>.txt` in the `log` folder, with a screenshot. Attach that file, say whether you use 60 FPS, and add a photo or a video. The file is about the game only: characters, traps, the camera and the buttons pressed.
 
 ## Building from source
 

@@ -5,6 +5,17 @@ Each release's section becomes the text of its GitHub release (`tools/release_no
 tagging: a tag without one does not publish. Keep each entry on one line: GitHub shows a line break
 in release text as a break.
 
+## v0.6.0
+
+- **Test build (pre-release).**
+- **60 FPS (experimental, off by default):** Settings > Extras > Frame rate. The game was made for 30 FPS, so some things will break. If you report a bug, please say that you use 60 FPS and include a photo or a video. If your PC cannot hold 60, the game slows down.
+- **New settings menu:** it is drawn with the game's own window frame, ornaments and lettering, read from your copy of the game. The trophies page and the game's questions match it.
+- **Whole pillar shadows:** the tops of tall shadows no longer disappear when you turn the camera. The game cuts them off itself; now they stay whole.
+- **Trap list numbers:** with Xbox, Steam Deck or Switch button symbols, the trap list shows 1 to 6 again instead of letters at 2, 3 and 4.
+- **Problem recorder (off by default):** Settings > Extras. When something looks wrong, press F9 to save the last 30 seconds of what the game did, with a screenshot, to the log folder. Attach the file to your bug report.
+- **Setup:** the shortcut is now a checkbox beside Skip the intro logos, and a new version unpacked over the old one sets itself up and starts the game.
+- The game's window now carries its full name.
+
 ## v0.5.0
 
 - **Test build (pre-release).**

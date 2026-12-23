@@ -1,7 +1,7 @@
-/* The recorder of the test builds: what the game did in the last 30 seconds, frame by frame, written to
- * <save>/log/recording-<time>.txt when F9 asks for it, for bugs that a log line or a video alone does not
- * explain. It is on in a build named "...-test-..." (tools/package.py) or with DECEPTION_RECORDER=1, never in
- * a published one, and only ever reads the game's memory. */
+/* The problem recorder (settings.ini recorder, off by default; Settings > Extras): what the game did in the
+ * last 30 seconds, frame by frame, written to <save>/log/recording-<time>.txt when F9 or the settings page
+ * asks for it, for bugs that a log line or a video alone does not explain. It only ever reads the game's
+ * memory, and what it writes is about the game alone. */
 #include "runtime.h"
 #include <math.h>
 #include <stdatomic.h>
@@ -25,23 +25,26 @@ struct frame {
 };
 static struct frame *ring;
 static uint64_t count;
-static int on=-1;
+static atomic_int on;
 static atomic_int asked;
 
 /* The window's thread: F9. Whether there is a recorder to save. */
 int runtime_recorder_save(void) {
-    if (on<=0) return 0;
+    if (!atomic_load(&on)) return 0;
     atomic_store(&asked,1);
     return 1;
 }
-int runtime_recorder_on(void) {
-    if (on<0) {
-        const char *set=getenv("DECEPTION_RECORDER"), *release=getenv("DECEPTION_RELEASE");
-        on=set ? atoi(set)!=0 : release && strstr(release,"-test-");
-        if (on && !(ring=calloc(FRAMES,sizeof(*ring)))) on=0;
-        if (on) puts("Recorder: on (a test build): F9 saves the last 30 seconds to the log folder");
-    }
-    return on;
+/* The game's thread, once a frame: follows the setting. */
+static int recording(void) {
+    const int wanted=deception_recorder();
+    if (wanted==atomic_load(&on)) return wanted;
+    if (wanted && !(ring=calloc(FRAMES,sizeof(*ring)))) return 0;
+    if (!wanted) { free(ring); ring=NULL; }
+    count=0;
+    atomic_store(&asked,0);
+    atomic_store(&on,wanted);
+    puts(wanted ? "Recorder: on: F9 saves the last 30 seconds to the log folder" : "Recorder: off");
+    return wanted;
 }
 
 static uint64_t u64(const unsigned char *at) { uint64_t v; memcpy(&v,at,8); return v; }
@@ -113,7 +116,7 @@ static void write_recording(void) {
 /* Once a frame, on the game's thread, before the screens' turn. `traps` is the traps' manager if they had
  * theirs on this frame, else NULL: only then are the characters and traps there to be read. */
 void runtime_recorder_frame(const unsigned char *image, const unsigned char *traps, const unsigned char *screens, int traps_ran, int screens_ran) {
-    if (!runtime_recorder_on()) return;
+    if (!recording()) return;
     struct frame *const s=&ring[count%FRAMES];
     memset(s,0,sizeof(*s));
     struct timespec t;
