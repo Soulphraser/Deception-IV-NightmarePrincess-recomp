@@ -303,6 +303,26 @@ static ABI void list_step(unsigned char *list, float seconds) {
     else memcpy(list+STATE,&state,4);
 }
 
+/* 0x2936f0, the game's last pass over the scene (tone, colours, bloom): its values are in the block *0xbc0980.
+ * At +0x30 are those of a small FXAA of its own: contrast needed, least contrast needed, sharpness, reach. It
+ * blends along an edge for 2 pixels at most, which leaves the steps of long edges and spoils the pattern
+ * FXAA and SMAA (settings anti_aliasing) go by. So while one of these is on nothing has the contrast
+ * for the game's. DECEPTION_GAME_FXAA=1 leaves it on, to compare. */
+static ABI void (*finish_original)(void *, void *, void *, void *, uint64_t);
+static ABI void finish_step(void *pass, void *b, void *c, void *d, uint64_t e) {
+    static int keep=-1;
+    if (keep<0) { const char *env=getenv("DECEPTION_GAME_FXAA"); keep=env && env[0]=='1'; }
+    unsigned char *values;
+    memcpy(&values,game_image+0xbc0980,8);
+    if (!values || keep || !deception_anti_aliasing()) { finish_original(pass,b,c,d,e); return; }
+    const float never=1e9f;
+    float least;
+    memcpy(&least,values+0x34,4);
+    memcpy(values+0x34,&never,4);
+    finish_original(pass,b,c,d,e);
+    memcpy(values+0x34,&least,4);
+}
+
 /* Characters' actions, traps, the stages' doors and machines, and the story scenes are scripts that run on
  * until their next frame, and count time in frames. */
 static ABI int (*script_original)(void *, float);
@@ -554,6 +574,7 @@ static int pace_hooks(unsigned char *image) {
         {0xd1a80,8,{0x55,0x48,0x89,0xe5,0x41,0x57,0x41,0x56}},
         {0x223c50,15,{0x55,0x48,0x89,0xe5,0x53,0x50,0x48,0x89,0xfb,0x48,0x8b,0x3b,0x48,0x85,0xff}},
         {0x15a1b0,8,{0x55,0x48,0x89,0xe5,0x41,0x57,0x41,0x56}},
+        {0x2936f0,8,{0x55,0x48,0x89,0xe5,0x41,0x57,0x41,0x56}},
     };
     for (size_t i=0;i<sizeof(known)/sizeof(*known);++i) if (memcmp(image+known[i].at,known[i].code,known[i].size)) return 0;
     unsigned char *stubs=runtime_image_map(4096,PROT_READ|PROT_WRITE|PROT_EXEC);
@@ -572,6 +593,7 @@ static int pace_hooks(unsigned char *image) {
     HOOK(9,effects_original,effects_step);
     HOOK(10,caption_original,caption_step);
     HOOK(12,list_original,list_step);
+    HOOK(13,finish_original,finish_step);
 #undef HOOK
     hook(&stubs,image+known[11].at,known[11].size,(uintptr_t)ui_advance);
     return 1;

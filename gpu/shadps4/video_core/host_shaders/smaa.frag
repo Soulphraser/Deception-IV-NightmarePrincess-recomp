@@ -26,7 +26,7 @@ layout (push_constant) uniform settings {
 
 #define SMAA_RT_METRICS fx.rt_metrics
 #define SMAA_GLSL_4
-#define SMAA_PRESET_HIGH
+#define SMAA_PRESET_ULTRA // long, nearly upright edges (railings) have steps of 30 pixels and more
 #include "smaa/SMAA.hlsl"
 
 // post_process.frag's: sRGB-encoded 10-bit input sampled through a UNORM view.

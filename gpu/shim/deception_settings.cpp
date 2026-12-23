@@ -362,6 +362,10 @@ extern "C" int deception_game_fps(void) {
     return DeceptionSettings::Get().startup_game_fps;
 }
 
+extern "C" int deception_anti_aliasing(void) {
+    return DeceptionSettings::Get().anti_aliasing.load(std::memory_order_relaxed) != DeceptionSettings::AntiAliasingOff;
+}
+
 extern "C" int deception_recorder(void) {
     return DeceptionSettings::Get().recorder.load(std::memory_order_relaxed) ? 1 : 0;
 }

@@ -118,7 +118,8 @@ inline constexpr int ShadowQualityCount = 2;
 inline constexpr std::string_view ShadowQualityNames[ShadowQualityCount] = {"Normal (game's)", "High"};
 
 /// Post-process anti-aliasing of the game's picture before it is scaled (key anti_aliasing,
-/// DECEPTION_ANTI_ALIASING): none (the default), FXAA 3.11 quality or SMAA 1x (high preset).
+/// DECEPTION_ANTI_ALIASING): none (the default), FXAA 3.11 quality or SMAA 1x (ultra preset).
+/// The game's own filter (an early FXAA in its last pass) only works while this is Off (finish_step, src/runtime_game.c).
 enum AntiAliasing : int { AntiAliasingOff, AntiAliasingFxaa, AntiAliasingSmaa, AntiAliasingCount };
 inline constexpr std::string_view AntiAliasingKeys[AntiAliasingCount] = {"off", "fxaa", "smaa"};
 inline constexpr std::string_view AntiAliasingNames[AntiAliasingCount] = {"Off", "FXAA", "SMAA"};

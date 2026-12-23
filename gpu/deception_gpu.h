@@ -54,6 +54,8 @@ int deception_hdr(void);
 int deception_skip_intro(void);
 /* 1 while settings.ini recorder is on (it can change while the game runs): src/runtime_recorder.c. */
 int deception_recorder(void);
+/* 1 while the settings smooth the picture themselves (anti_aliasing fxaa or smaa). */
+int deception_anti_aliasing(void);
 /* settings.ini game_fps: 30, or 60 (experimental). Read once, before the game starts. */
 int deception_game_fps(void);
 /* sceCommonDialogInitialize ran (runtime_services.c): the upstream dialog libraries check it. */

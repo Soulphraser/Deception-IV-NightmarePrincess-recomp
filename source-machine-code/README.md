@@ -85,5 +85,6 @@ are 0x40000000 higher. "60" says what the 60 FPS mode does with it (`src/runtime
 
 | Address | What it is |
 | --- | --- |
+| 0x2936f0 | the last pass over the scene; its values are in the block *0xbc0980: +0x30 its own FXAA (contrast needed, least contrast needed, sharpness, reach), which `finish_step` turns off while the settings' FXAA or SMAA is on |
 | 0x39ad10 | makes the render targets, 1920x1080 |
 | 4096x4096 pass | the shadows. The light's box is fitted to what the camera sees and the game cuts off what stands out of its front; the runner does not (`vk_pipeline_cache.cpp`), so pillars keep their whole shadow |

@@ -5,6 +5,11 @@ Each release's section becomes the text of its GitHub release (`tools/release_no
 tagging: a tag without one does not publish. Keep each entry on one line: GitHub shows a line break
 in release text as a break.
 
+## v0.6.1
+
+- **Test build (pre-release).**
+- **Smoother edges with SMAA and FXAA:** long, nearly upright edges such as railings no longer show steps and small barbs. The game has a simple filter of its own that got in the way; it now stays off while SMAA or FXAA is on. SMAA also runs at its best quality.
+
 ## v0.6.0
 
 ### 60 FPS is here (experimental)
