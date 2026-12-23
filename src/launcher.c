@@ -344,6 +344,8 @@ static int open_setup(int allowed) {
     CloseHandle(child.hProcess);
     return 1;
 #else
+    const char *x11 = getenv("DISPLAY"), *wayland = getenv("WAYLAND_DISPLAY");
+    if (!(x11 && x11[0]) && !(wayland && wayland[0])) return 0; /* nowhere to show it: say so instead */
     if (!exists(setup) || chdir(exe_dir)) return 0;
     execl(setup, setup, (char *)NULL);
     return 0;
