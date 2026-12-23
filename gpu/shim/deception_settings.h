@@ -9,6 +9,7 @@
 #include <utility>
 #include <cmath>
 #include <cstdio>
+#include <cstdlib>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -228,7 +229,9 @@ std::vector<std::pair<std::string, std::string>> Current();
 
 /// Lines the game's full-size passes draw with, for the renderer.
 inline int InternalLines() {
-    return Get().internal_resolution.load(std::memory_order_relaxed);
+    // DECEPTION_TEST_LINES: fewer than the game's 1080, for test machines without a graphics card.
+    static const int test = [] { const char* env = std::getenv("DECEPTION_TEST_LINES"); return env ? std::atoi(env) : 0; }();
+    return test > 0 ? test : Get().internal_resolution.load(std::memory_order_relaxed);
 }
 inline int ShadowScale() {
     return Get().shadow_quality.load(std::memory_order_relaxed);

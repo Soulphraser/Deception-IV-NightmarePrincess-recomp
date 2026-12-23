@@ -77,7 +77,7 @@
     },
     {
       "id": "sharpening", "label": "Sharpening",
-      "help": "AMD FSR 1 RCAS, for crisper edges as the picture is fitted to your screen. F9 switches it in the game.",
+      "help": "AMD FSR 1 RCAS, for crisper edges as the picture is fitted to your screen.",
       "choices": [
         { "label": "On", "set": { "sharpening": "1" } },
         { "label": "Off", "set": { "sharpening": "0" } }
@@ -114,7 +114,7 @@
     },
     {
       "id": "anti_aliasing", "label": "Anti-aliasing",
-      "help": "Smooths jagged edges before the picture is scaled. SMAA is more accurate and blurs less than FXAA. F8 switches them in the game.",
+      "help": "Smooths jagged edges before the picture is scaled. SMAA is more accurate and blurs less than FXAA.",
       "choices": [
         { "label": "Off", "set": { "anti_aliasing": "off" } },
         { "label": "FXAA", "set": { "anti_aliasing": "fxaa" } },

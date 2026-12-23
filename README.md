@@ -126,20 +126,19 @@ All three console versions write the same save files, so your progress carries o
 
 ## Settings
 
-`settings.ini` in your save folder holds every setting, each with a comment. The **Settings** page (SETTINGS on the title menu, **Esc**, or hold **Select** for 1.5 seconds) changes most of them while the game runs and saves them when it closes. The top right corner shows which version you have. Its tabs are Display, Picture, Audio, Controls and Extras (**LB**/**RB**, **Q**/**E** or a click):
+`settings.ini` in your save folder holds every setting, each with a comment. The **Settings** page (SETTINGS on the title menu, **Esc**, or hold **Select** for 1.5 seconds) changes most of them while the game runs and saves them when it closes. The top right corner shows which version you have. Its tabs are Display, Graphics, Audio, Controls and Extras (**LB**/**RB**, **Q**/**E** or a click):
 
 - window mode, windowed resolution (16:9 sizes, like the game; applied a second after you stop changing
   it) and monitor. The fullscreen modes pick their size from the screen, with black bars when the
   screen is not 16:9;
 - VSync, and tearing with VSync off (the least input delay);
-- sharpening (AMD FSR 1 RCAS, on by default), applied at once; **F9** also switches it over the game, to compare;
 - internal resolution: 1080p (the game's own, default), 1440p or 4K, applied at once. Higher is sharper with fewer jagged edges, on a 1080p screen too, and needs a stronger graphics card;
 - shadows: the game's own (default) or High, which draws them at twice the detail in each direction, applied at once;
 - upscaling: bilinear (default) or AMD FSR 1 EASU, for screens bigger than the internal resolution, applied at once;
-- anti-aliasing: off (default), FXAA or SMAA, applied at once; **F8** goes through them over the game, to compare;
+- anti-aliasing: off (default), FXAA or SMAA, applied at once;
 - anisotropic filtering: the game's own (default), 2x, 4x, 8x or 16x, applied at the next start (closing the page offers to restart the game);
 - FPS counter in the top-left corner, with the resolution the game is drawn at; **F3** also switches it;
-- picture: brightness, contrast, saturation and how strong the sharpening is;
+- picture (at the bottom of the Graphics tab): brightness, contrast, saturation, sharpening (AMD FSR 1 RCAS, on by default) and a row that resets them;
 - audio: volume, silence while another window is in front, speakers and the trophy sound;
 - controls: button symbols (Automatic follows the controller; or PlayStation, Xbox, Steam Deck, Nintendo Switch), stick deadzone and vibration strength. The symbols only change what is drawn: every button keeps its place;
 - extras: Trophies, a screenshot (**F12**; PNG files in the `screenshots` folder beside your saves, at the internal resolution whatever the window's size) and save backups. With backups on (the default), a start that finds new saves copies them to `backups` beside your saves first; the last 10 are kept. The Update row says whether a newer version is out and opens its download page; the game asks GitHub at each start unless **Check at start** is off (`update_check=0`). It sends nothing about you or your PC, and downloads nothing by itself.
@@ -172,8 +171,6 @@ clicks the touchpad. The keyboard works alongside a gamepad:
 | Shortcut                                     | What it does                                  |
 | -------------------------------------------- | --------------------------------------------- |
 | **Esc** (or F10), or hold **Select** or **Start** 1.5 s | Settings (mouse: click or scroll a row, right-click to close) |
-| **F9**                                       | sharpening on or off                          |
-| **F8**                                       | anti-aliasing: Off, FXAA, SMAA                |
 | SETTINGS / EXIT GAME (title menu)            | in place of UPLOAD DATA / DOWNLOAD DATA, which need PSN |
 | **F12**                                      | screenshot                                    |
 | **F3**                                       | FPS counter on or off                         |

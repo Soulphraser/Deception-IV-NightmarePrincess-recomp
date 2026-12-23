@@ -166,10 +166,13 @@ enum DisplayRow : int {
 struct DisplayTab {
     const char* name;
     std::vector<int> rows;
+    int split = 0; ///< the row a second part starts at, under a heading of its own; 0 none
+    const char* part = "";
 };
 const std::array<DisplayTab, 5> DisplayTabs{{
-    {"Display", {RowMode, RowResolution, RowMonitor, RowVsync, RowGameFps, RowInternal, RowUpscale, RowAntiAliasing, RowAnisotropy, RowShadows, RowFps}},
-    {"Picture", {RowBrightness, RowContrast, RowSaturation, RowSharpen, RowPictureReset}},
+    {"Display", {RowMode, RowResolution, RowMonitor, RowVsync, RowGameFps, RowFps}},
+    {"Graphics", {RowInternal, RowUpscale, RowAntiAliasing, RowAnisotropy, RowShadows,
+                  RowBrightness, RowContrast, RowSaturation, RowSharpen, RowPictureReset}, 5, "Picture"},
     {"Audio", {RowVolume, RowMute, RowSpeakers, RowTrophySound}},
     {"Controls", {RowIcons, RowDeadzone, RowVibration}},
     {"Extras", {RowTrophies, RowScreenshot, RowBackups, RowUpdate, RowUpdateCheck}},
@@ -581,8 +584,7 @@ DisplayRowText DisplayRowAt(int row) {
     }
     case RowSharpen:
         return {"Sharpening", s.sharpening ? Percent(s.sharpness) : "Off",
-                "AMD FSR 1 RCAS sharpening: crisper edges and detail, without halos. F9 switches it on and off "
-                "over the game."};
+                "AMD FSR 1 RCAS sharpening: crisper edges and detail, without halos."};
     case RowBrightness:
         return {"Brightness", Percent(s.brightness),
                 "Higher lifts the dark rooms; black stays black and white stays white. 100% is the game's own."};
@@ -644,8 +646,7 @@ DisplayRowText DisplayRowAt(int row) {
                 std::string(DeceptionSettings::AntiAliasingNames[std::clamp(s.anti_aliasing.load(), 0,
                                                                             DeceptionSettings::AntiAliasingCount - 1)]),
                 "Smooths jagged edges on the game's picture before it is scaled. SMAA finds and blends edges "
-                "more accurately than FXAA and blurs textures and text less. Applies at once; F8 goes through "
-                "Off, FXAA and SMAA over the game, to compare."};
+                "more accurately than FXAA and blurs textures and text less. Applies at once."};
     case RowAnisotropy: {
         const int level = s.anisotropy;
         std::string help = "Keeps textures on floors and walls sharp when seen at an angle. Off keeps the "
@@ -920,15 +921,16 @@ void DisplaySettingsBox() {
     dl->AddRectFilled(o, ImVec2(o.x + size.x, o.y + size.y), PageInk::Shade);
 
     const std::vector<int>& rows = TabRows();
-    size_t most = 0; // the panel keeps its size from tab to tab
-    for (const DisplayTab& tab : DisplayTabs) most = std::max(most, tab.rows.size());
+    const DisplayTab& shown = DisplayTabs[size_t(display_tab)];
+    float most = 0; // the panel keeps its size from tab to tab; a part's heading takes 0.8 of a row
+    for (const DisplayTab& tab : DisplayTabs) most = std::max(most, float(tab.rows.size()) + (tab.split ? 0.8f : 0.0f));
     const float gap = 10.0f * px, pad = 50.0f * px, title_size = 46.0f * px, tab_size = 28.0f * px, tab_h = 52.0f * px;
     const float head = title_size + 34.0f * px + tab_h + 18.0f * px;
     // Rows of 58 px, smaller when they would not all fit above the help and buttons.
-    const float room = size.y - 190.0f * px - 60.0f * px - pad * 2.0f - head - float(most - 1) * gap;
-    const float row_h = std::clamp(room / float(most), 40.0f * px, 58.0f * px);
+    const float room = size.y - 190.0f * px - 60.0f * px - pad * 2.0f - head - (most - 1.0f) * gap;
+    const float row_h = std::clamp(room / most, 40.0f * px, 58.0f * px);
     const float panel_w = std::min(size.x - 80.0f * px, 1160.0f * px);
-    const float panel_h = pad * 2.0f + head + float(most) * row_h + float(most - 1) * gap;
+    const float panel_h = pad * 2.0f + head + most * row_h + (most - 1.0f) * gap;
     const float x0 = o.x + (size.x - panel_w) * 0.5f, x1 = x0 + panel_w;
     const float top = o.y + std::max(30.0f * px, (size.y - 190.0f * px - panel_h) * 0.5f);
     GoldPanel(dl, ImVec2(x0, top), ImVec2(x1, top + panel_h), px);
@@ -985,6 +987,16 @@ void DisplaySettingsBox() {
     display_hit.panel_y1 = top + panel_h - o.y;
     display_hit.rows = std::min<int>(int(rows.size()), 32);
     for (int row = 0; row < int(rows.size()); ++row) {
+        if (shown.split && row == shown.split) {
+            const float part_size = std::min(24.0f * px, row_h * 0.5f), part_h = row_h * 0.8f, py = y + part_h * 0.42f;
+            const std::string name = Upper(shown.part);
+            const float w = TextWidth(text_font, part_size, name.c_str()), mid_x = (bx0 + bx1) * 0.5f;
+            PageText(dl, text_font, part_size, ImVec2(mid_x - w * 0.5f, py - part_size * 0.55f), name.c_str(), PageInk::Title);
+            const float line = std::max(1.0f, 1.5f * px);
+            dl->AddLine(ImVec2(bx0, py), ImVec2(mid_x - w * 0.5f - 20.0f * px, py), PageInk::Gold, line);
+            dl->AddLine(ImVec2(mid_x + w * 0.5f + 20.0f * px, py), ImVec2(bx1, py), PageInk::Gold, line);
+            y += part_h;
+        }
         const DisplayRowText text = DisplayRowAt(rows[size_t(row)]);
         const bool focus = row == display_row;
         const ImVec2 a(bx0, y), b(bx1, y + row_h);
@@ -2126,33 +2138,9 @@ bool HandleEvent(const SDL_Event& event) {
         display_open = true;
         return true;
     }
-    // F9 turns sharpening on or off over the game itself, to compare (saved at once). Left to the
-    // pad recorder when DECEPTION_PAD_RECORD is set (src/runtime_pad.c), which starts on F9.
-    static const bool pad_record = [] {
-        const char* record = std::getenv("DECEPTION_PAD_RECORD");
-        return record && record[0];
-    }();
-    if (event.type == SDL_EVENT_KEY_DOWN && event.key.key == SDLK_F9 && !event.key.repeat && !text_entry_active &&
-        !pad_record) {
-        auto& s = DeceptionSettings::Get();
-        s.sharpening = !s.sharpening;
-        ShowNotice(s.sharpening ? "Sharpening: On" : "Sharpening: Off", 1500);
-        DeceptionSettings::SaveDisplay();
-        return true;
-    }
     // F12 saves the game's picture, without the overlay, to the save folder's screenshots.
     if (event.type == SDL_EVENT_KEY_DOWN && event.key.key == SDLK_F12 && !event.key.repeat) {
         VideoCore::RequestScreenshot(VideoCore::ScreenshotRequest::GameOnly);
-        return true;
-    }
-    // F8 goes through anti-aliasing Off, FXAA and SMAA over the game itself, to compare (saved at
-    // once), as F9 does sharpening.
-    if (event.type == SDL_EVENT_KEY_DOWN && event.key.key == SDLK_F8 && !event.key.repeat && !text_entry_active) {
-        auto& s = DeceptionSettings::Get();
-        s.anti_aliasing = (std::clamp(s.anti_aliasing.load(), 0, DeceptionSettings::AntiAliasingCount - 1) + 1) %
-                          DeceptionSettings::AntiAliasingCount;
-        DeceptionSettings::SaveDisplay();
-        ShowNotice("Anti-aliasing: " + std::string(DeceptionSettings::AntiAliasingNames[s.anti_aliasing]), 1500);
         return true;
     }
     // F2 opens the Trophies page.
