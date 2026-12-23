@@ -154,12 +154,14 @@ static void skip_carry_over(unsigned char *image) {
  * time object (0xab5108) has a mode at +0x58, 2 for 30 FPS and 1 for 60, that sets the flip rate and
  * that frame counts, key repeats and per-frame speeds follow, and a step in seconds at +0x10 that the
  * battles, characters and events follow. The game sets the mode to 2 as it starts and the step to 1/30
- * at each frame, so both change here. The step is also handed on as frames: to the screens in frames
+ * at each frame, so both change here. The flip rate is only set when it differs from +0x5c, which starts
+ * out saying 60 though the video out was opened for 30, so it is set at every frame. The step is also handed on as frames: to the screens in frames
  * of the current rate, to the sound in 30ths of a second, so the sound's three calls keep the 30. One
  * screen (mode 0x20) turns its frames into seconds with a 1/30 of its own. */
 static void sixty_fps(unsigned char *image) {
     static const struct { uint32_t at; unsigned char size, original[10], changed[10]; } edits[]={
         {0x1e02e,7,{0xc7,0x43,0x58,0x02,0x00,0x00,0x00},{0xc7,0x43,0x58,0x01,0x00,0x00,0x00}},   /* the mode */
+        {0x1f586,5,{0x83,0xf8,0x01,0x74,0x1b},{0x83,0xf8,0x01,0x90,0x90}},                       /* the flip rate */
         {0x1e880,10,{0x48,0xb8,0x89,0x88,0x08,0x3d,0x89,0x88,0x08,0x3d},                          /* the step */
                     {0x48,0xb8,0x89,0x88,0x88,0x3c,0x89,0x88,0x88,0x3c}},
         {0x1ea4b,8,{0xc5,0xfa,0x10,0x05,0xe9,0x26,0x85,0x00},{0xc5,0xfa,0x10,0x05,0xe5,0x26,0x85,0x00}}, /* 60 to the 30 beside it */

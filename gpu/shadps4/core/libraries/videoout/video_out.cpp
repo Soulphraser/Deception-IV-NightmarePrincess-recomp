@@ -142,7 +142,10 @@ s32 PS4_SYSV_ABI sceVideoOutRegisterBuffers(s32 handle, s32 startIndex, void* co
 
 s32 PS4_SYSV_ABI sceVideoOutSetFlipRate(s32 handle, s32 rate) {
     LOG_TRACE(Lib_VideoOut, "called");
-    driver->GetPort(handle)->flip_rate = rate;
+    // deception: logged when it changes (game_fps).
+    auto* port = driver->GetPort(handle);
+    if (port->flip_rate != rate) std::printf("VideoOut: up to %d frames a second\n", 60 / (rate + 1));
+    port->flip_rate = rate;
     return ORBIS_OK;
 }
 
