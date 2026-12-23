@@ -23,8 +23,8 @@ This requires you to provide a decrypted dump of your own copy of the game. Only
 - **Built in skip intro:** (optionally) goes straight to the title screen ("Press ANY button"), without the logos and the autosave notice.
 - **Settings in the game:** SETTINGS on the title menu, **Esc**, or hold **Select** (View, Back, Share) for 1.5
   seconds: display, picture, audio, controls and extras, in tabs. Works with the mouse too.
-- **Your controller's buttons on screen:** Xbox, Steam Deck, Nintendo Switch or PlayStation symbols, following the controller in use.
 - **60 FPS (experimental):** off by default, in Settings > Extras. The game was made for 30, so some things will break.
+- **Your controller's buttons on screen:** Xbox, Steam Deck, Nintendo Switch or PlayStation symbols, following the controller in use.
 - **Keyboard and any gamepad.** DualShock 4 and DualSense work as they are, Xbox-style pads by
   button position.
 - **Easy setup:** the same setup window on Windows and Linux. Choose your game and press Install; it can add a desktop shortcut (on Linux, an application menu entry), and **Add to Steam** puts the game in your Steam library.
