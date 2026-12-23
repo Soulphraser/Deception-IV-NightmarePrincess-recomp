@@ -101,6 +101,8 @@ std::filesystem::path default_save();
 // True when `root` is set up for its release: paths.ini names both folders and game/ was prepared
 // for this release.txt (what src/launcher.c checks before it starts the game).
 bool ready(const std::filesystem::path& root);
+// Set for a game the setup starts by itself, which then does not open the setup again (src/launcher.c).
+constexpr char kStartedBySetup[] = "DECEPTION_STARTED_BY_SETUP";
 // True when `save` holds game saves (a savedata folder with something in it).
 bool has_saves(const std::filesystem::path& save);
 // settings.ini skip_intro as the game reads it: from the save folder's file when there is one,
@@ -120,6 +122,10 @@ std::filesystem::path install(const Options& opt, const Log& log);
 void create_shortcut(const std::filesystem::path& target, const std::filesystem::path& lnk);
 // The user's Desktop folder. Throws Error.
 std::filesystem::path desktop_folder();
+// Where the setup window's shortcut box puts it: the Desktop, or the application menu on Linux. Throws Error.
+std::filesystem::path shortcut_path();
+// The box at the start: ticked for a first install, afterwards when the shortcut is still there.
+bool shortcut_wanted(bool first_install);
 #ifndef _WIN32
 // Where desktop entries go to show up in the application menu (and Steam's "Add a Non-Steam Game").
 std::filesystem::path applications_folder();

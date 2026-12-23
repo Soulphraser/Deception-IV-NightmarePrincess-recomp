@@ -327,6 +327,29 @@ static void wait_for_restarted(void) {
 }
 #endif
 
+/* A game that is not set up, or not for this release, opens the setup, which with folders it knows sets the
+ * game up and starts it. 0 where that is not for us to do: someone reads the output (a terminal, run.py),
+ * RecompLauncher has a setup screen of its own, or the setup has just started this game. */
+static int open_setup(int allowed) {
+    const char *from_setup = getenv("DECEPTION_STARTED_BY_SETUP");
+    if (!allowed || (from_setup && from_setup[0])) return 0;
+    char setup[PATH_CHARS];
+    snprintf(setup, sizeof setup, "%s" SEP SETUP, exe_dir);
+#ifdef _WIN32
+    STARTUPINFOA startup = {.cb = sizeof startup};
+    PROCESS_INFORMATION child;
+    if (!CreateProcessA(setup, NULL, NULL, NULL, FALSE, 0, NULL, exe_dir, &startup, &child)) return 0;
+    AllowSetForegroundWindow(child.dwProcessId);
+    CloseHandle(child.hThread);
+    CloseHandle(child.hProcess);
+    return 1;
+#else
+    if (!exists(setup) || chdir(exe_dir)) return 0;
+    execl(setup, setup, (char *)NULL);
+    return 0;
+#endif
+}
+
 int launch_from_paths_ini(int *argc, char ***argv) {
 #ifdef _WIN32
     wait_for_restarted();
@@ -349,6 +372,7 @@ int launch_from_paths_ini(int *argc, char ***argv) {
     /* RecompLauncher (it sets RECOMPLAUNCHER=1) reads the log folder's deception.log after a crash,
      * whatever it does with the standard handles. */
     const char *recomplauncher = getenv("RECOMPLAUNCHER");
+    const int may_set_up = unattended && !console && !(recomplauncher && recomplauncher[0]);
     if (recomplauncher && recomplauncher[0]) unattended = 1;
     if (!find_exe_dir()) {
         complain("Cannot find the folder of deception.");
@@ -358,6 +382,7 @@ int launch_from_paths_ini(int *argc, char ***argv) {
     char ini[PATH_CHARS], message[3 * PATH_CHARS];
     snprintf(ini, sizeof ini, "%s" SEP "paths.ini", exe_dir);
     if (!read_paths(ini)) {
+        if (open_setup(may_set_up)) exit(0);
         complain("The game is not set up yet.\n\n" RUN_SETUP);
         return 1;
     }
@@ -378,6 +403,7 @@ int launch_from_paths_ini(int *argc, char ***argv) {
     snprintf(release, sizeof release, "%s" SEP "release.txt", exe_dir);
     first_line(release, current, sizeof current);
     if (!exists(boot) || !exists(profile) || strcmp(prepared_for, current)) {
+        if (open_setup(may_set_up)) exit(0);
         complain("This version of the game is not set up yet.\n\n" RUN_SETUP);
         return 1;
     }
@@ -386,13 +412,13 @@ int launch_from_paths_ini(int *argc, char ***argv) {
     if (!exists(eboot)) {
         snprintf(message, sizeof message, "The game folder is gone or has no eboot.bin:\n%s\n\n" RUN_SETUP, game);
         complain(message);
-        return 1;
+        exit(open_setup(may_set_up) ? 0 : 1);
     }
     snprintf(eboot, sizeof eboot, "%s" SEP "eboot.bin", update);
     if (update[0] && !exists(eboot)) {
         snprintf(message, sizeof message, "The update folder is gone or has no eboot.bin:\n%s\n\n" RUN_SETUP, update);
         complain(message);
-        return 1;
+        exit(open_setup(may_set_up) ? 0 : 1);
     }
     if (!make_dirs(save)) {
         snprintf(message, sizeof message, "Cannot create the save folder:\n%s\n\n" RUN_SETUP, save);

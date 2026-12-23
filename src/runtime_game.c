@@ -156,6 +156,7 @@ static void skip_carry_over(unsigned char *image) {
  * laid side by side. */
 static unsigned char *game_image;
 static int game_sixty;
+static unsigned pace_off; /* DECEPTION_PACE_OFF: bits of the steps below that are to run at every frame (development) */
 static int32_t game_frame(void) { int32_t n; memcpy(&n,game_image+0xab5168,4); return n; } /* frames run so far */
 static double seconds_now(void) {
     struct timespec t;
@@ -198,7 +199,7 @@ struct ui_movie { void *movie; int32_t playing, unused, before, after; };
 static ABI void ui_advance(struct ui_movie *m, float seconds) {
     if (!m->movie) return;
     ++pace.movie_calls;
-    if (seconds<0.02f) {
+    if (seconds<0.02f && !(pace_off&4)) {
         if (off_frame(m) && m->before!=-1) return;
         seconds*=2;
     }
@@ -244,7 +245,7 @@ static ABI void portrait_step(void *portrait) { if (!off_frame(portrait)) portra
 /* 0x2c22f0, the enemies' decisions: whole frames, none in slow motion. */
 static ABI void ai_step(float frames) {
     static const char ai;
-    ai_original(frames>=1 && off_frame(&ai) ? 0 : frames);
+    ai_original(!(pace_off&1) && frames>=1 && off_frame(&ai) ? 0 : frames);
 }
 
 /* "Gimmick_Single_Door" for a trap's number: that gives its script's (0x7332a0), that a file's (0x731280,
@@ -333,7 +334,9 @@ static void log_battle(const unsigned char *traps) {
 /* 0x110190, the traps and all that works like them (their hits, scripts and movements), and 0x110210, their
  * second pass in the same frame. On a frame left out they hold still but have to be drawn, which is what they
  * do in the pause menu; two bits of a trap's flags (+0x1b8) ask for that: 2, as if paused, and 0x40, also
- * while a special scene stops the rest. The buttons pressed on a frame left out count for the next. */
+ * while a special scene stops the rest. One that is paused anyway (the pause menu, or the close-up of a
+ * trap that has caught someone) is left alone: the first bit also has it pull whom it holds into place, which
+ * a paused one does not, and they would jump to and fro. The buttons pressed on a frame left out count for the next. */
 static int traps_off;
 static void hold_traps(unsigned char *manager, void (*pass)(unsigned char *manager)) {
     static struct { unsigned char *trap; uint32_t serial, flags; } held[512];
@@ -341,11 +344,18 @@ static void hold_traps(unsigned char *manager, void (*pass)(unsigned char *manag
     int n=0;
     memcpy(&list,manager+8,8);
     if (!list) return;
+    void *battle;
+    memcpy(&battle,game_image+0xbc8860,8);
+    const int paused=((ABI int (*)(int))(uintptr_t)(game_image+0x1f9b0))(0) &&
+                     !((ABI int (*)(void *))(uintptr_t)(game_image+0x2b8520))(battle);
     for (memcpy(&trap,list+0x20,8); trap && n<512; memcpy(&trap,trap+0x50b0,8)) {
         held[n].trap=trap;
         memcpy(&held[n].serial,trap+0x144,4);
         memcpy(&held[n].flags,trap+0x1b8,4);
-        const uint32_t flags=held[n++].flags|0x42;
+        int32_t part_of; /* another trap's, as an arrow */
+        memcpy(&part_of,trap+0x19c,4);
+        const uint32_t flags=held[n].flags|(paused && !part_of && !(held[n].flags&0x21) ? 0 : 0x42);
+        ++n;
         memcpy(trap+0x1b8,&flags,4);
     }
     pass(manager);
@@ -365,7 +375,7 @@ static ABI void traps_step(void *traps) {
     static const char one; static uint32_t missed;
     uint32_t pressed;
     unsigned char *const buttons=game_image+0xbcae58;
-    traps_off=off_frame(&one);
+    traps_off=!(pace_off&2) && off_frame(&one);
     ++pace.trap_calls;
     memcpy(&pressed,buttons,4);
     if (traps_off) { missed=pressed; hold_traps(traps,draw_traps); return; }
@@ -379,6 +389,18 @@ static ABI void traps_step(void *traps) {
 }
 static ABI void traps_late_step(void *traps) {
     if (traps_off) hold_traps(traps,draw_traps_late); else traps_late_original(traps);
+}
+
+/* 0x11d090(trap, character): whether the trap holds the character. One just hit asks on its next frame, and
+ * breaks free of a trap that says no: at 60 the trap may not have had its turn yet, which would have it take
+ * hold. Until then the one that hit it (+0x8b8, while +0x6d0 has 0x8000) does. */
+static ABI int (*holds_original)(void *, const unsigned char *);
+static ABI int trap_holds(void *trap, const unsigned char *character) {
+    if (holds_original(trap,character)) return 1;
+    const void *by; uint32_t state;
+    memcpy(&by,character+0x8b8,8);
+    memcpy(&state,character+0x6d0,4);
+    return traps_off && by==trap && state&0x8000;
 }
 
 /* 0xd9bf0, a footstep's sound: the time between the steps of one character, for the log. */
@@ -419,6 +441,7 @@ static int pace_hooks(unsigned char *image) {
         {0x150660,6,{0x55,0x48,0x89,0xe5,0x41,0x56}},
         {0x1d41f0,6,{0x55,0x41,0x57,0x41,0x56,0x53}},
         {0xd9bf0,8,{0x55,0x48,0x89,0xe5,0x41,0x57,0x41,0x56}},
+        {0x11d090,7,{0x48,0x81,0xc7,0x78,0x4d,0x00,0x00}},
         {0x223c50,15,{0x55,0x48,0x89,0xe5,0x53,0x50,0x48,0x89,0xfb,0x48,0x8b,0x3b,0x48,0x85,0xff}},
     };
     for (size_t i=0;i<sizeof(known)/sizeof(*known);++i) if (memcmp(image+known[i].at,known[i].code,known[i].size)) return 0;
@@ -433,8 +456,9 @@ static int pace_hooks(unsigned char *image) {
     HOOK(4,story_original,story_step);
     HOOK(5,portrait_original,portrait_step);
     HOOK(6,footstep_original,footstep);
+    HOOK(7,holds_original,trap_holds);
 #undef HOOK
-    hook(&stubs,image+known[7].at,known[7].size,(uintptr_t)ui_advance);
+    hook(&stubs,image+known[8].at,known[8].size,(uintptr_t)ui_advance);
     return 1;
 }
 
@@ -448,6 +472,7 @@ static int pace_hooks(unsigned char *image) {
  * screen (mode 0x20) turns its frames into seconds with a 1/30 of its own. */
 static void sixty_fps(unsigned char *image) {
     const int hooked=pace_hooks(image);
+    if (getenv("DECEPTION_PACE_OFF")) pace_off=(unsigned)strtoul(getenv("DECEPTION_PACE_OFF"),NULL,0);
     static const struct { uint32_t at; unsigned char size, original[16], changed[16]; } edits[]={
         {0x1e02e,7,{0xc7,0x43,0x58,0x02,0x00,0x00,0x00},{0xc7,0x43,0x58,0x01,0x00,0x00,0x00}},   /* the mode */
         {0x1f586,5,{0x83,0xf8,0x01,0x74,0x1b},{0x83,0xf8,0x01,0x90,0x90}},                       /* the flip rate */

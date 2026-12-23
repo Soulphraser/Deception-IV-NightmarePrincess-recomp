@@ -154,9 +154,9 @@ inline bool Check(const char* id, const std::string& label, bool& value, ImVec2 
     const ImVec2 a{at.x + S(2), at.y + S(4)}, b{a.x + S(18), a.y + S(18)};
     dl->AddRectFilled(a, b, Ink::Field);
     dl->AddRect(a, b, focus ? Ink::GoldHi : Ink::GoldDim, 0, 0, focus ? S(1.8f) : S(1.0f));
-    if (value && enabled) {
+    if (value) {
         const ImVec2 pts[3] = {{a.x + S(4), a.y + S(9)}, {a.x + S(8), a.y + S(13)}, {a.x + S(14), a.y + S(4)}};
-        dl->AddPolyline(pts, 3, Ink::GoldHi, 0, S(2.0f));
+        dl->AddPolyline(pts, 3, enabled ? Ink::GoldHi : Ink::Off, 0, S(2.0f));
     }
     Text(dl, text_font, kTextSize, {b.x + S(10), at.y + (S(26) - m.y) * 0.5f}, enabled ? Ink::Help : Ink::Off, label);
     return pressed;

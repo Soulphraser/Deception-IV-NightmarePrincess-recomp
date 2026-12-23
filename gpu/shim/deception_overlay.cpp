@@ -16,6 +16,7 @@
 #include <mutex>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 #include <SDL3/SDL.h>
@@ -134,6 +135,7 @@ int exit_focus = 0;
 // applies: `exit_restart` lists what (empty: the exit question). A declined list isn't asked again
 // until it changes. Guarded by imgui_mutex too.
 std::string exit_restart, restart_declined;
+bool exit_sixty = false; ///< or it asks before the experimental 60 FPS is turned on
 std::atomic<bool> restart_wanted{false};
 float exit_hit_x0 = 0, exit_hit_x1 = 0, exit_hit_y[3] = {}; ///< its answers, for the mouse (viewport pixels)
 // Trophies (src/runtime_services.c, deception_gpu_set_trophy): the game's list for the Trophies
@@ -170,14 +172,15 @@ struct DisplayTab {
     const char* part = "";
 };
 const std::array<DisplayTab, 5> DisplayTabs{{
-    {"Display", {RowMode, RowResolution, RowMonitor, RowVsync, RowGameFps, RowFps}},
+    {"Display", {RowMode, RowResolution, RowMonitor, RowVsync, RowFps}},
     {"Graphics", {RowInternal, RowUpscale, RowAntiAliasing, RowAnisotropy, RowShadows,
                   RowBrightness, RowContrast, RowSaturation, RowSharpen, RowPictureReset}, 5, "Picture"},
     {"Audio", {RowVolume, RowMute, RowSpeakers, RowTrophySound}},
     {"Controls", {RowIcons, RowDeadzone, RowVibration}},
-    {"Extras", {RowTrophies, RowScreenshot, RowBackups, RowUpdate, RowUpdateCheck}},
+    {"Extras", {RowTrophies, RowScreenshot, RowBackups, RowUpdate, RowUpdateCheck, RowGameFps}, 5, "Experimental"},
 }};
 int display_tab = 0;
+void OpenPrompt(std::string restart = {}, bool sixty = false);
 const std::vector<int>& TabRows() { return DisplayTabs[size_t(display_tab)].rows; }
 int startup_audio_channels = -1; ///< the speakers the game opened its sound with
 // The pages' fonts (InitImGui): headings, and rows and sentences.
@@ -486,7 +489,13 @@ void ChangeDisplayRow(int row, int delta) {
         s.anisotropy = DeceptionSettings::AnisotropyLevels[(at + delta + n) % n];
         break;
     }
-    case RowGameFps: s.game_fps = s.game_fps == 60 ? 30 : 60; break; // used from the next start
+    case RowGameFps: // used from the next start; 60 only after its warning
+        if (s.game_fps != 60) {
+            OpenPrompt({}, true);
+            return;
+        }
+        s.game_fps = 30;
+        break;
     case RowFps: s.fps_counter = !s.fps_counter; break;
     case RowShadows: // the renderer switches at the next shadow pass
         s.shadow_quality = 1 + (s.shadow_quality - 1 + delta + DeceptionSettings::ShadowQualityCount) % DeceptionSettings::ShadowQualityCount;
@@ -513,8 +522,9 @@ void ChangeDisplayRow(int row, int delta) {
 }
 
 // imgui_mutex held. Saving happens once, on close.
-void OpenPrompt(std::string restart = {}) {
+void OpenPrompt(std::string restart, bool sixty) {
     exit_restart = std::move(restart);
+    exit_sixty = sixty;
     exit_focus = 0;
     exit_hit_y[2] = 0; // until it is drawn
     exit_open = true;
@@ -655,8 +665,8 @@ DisplayRowText DisplayRowAt(int row) {
         return {"Anisotropic filtering", level ? std::to_string(level) + "x" : "Off (game's)", help};
     }
     case RowGameFps: {
-        std::string help = "EXPERIMENTAL. The game was made for 30 FPS. 60 is smoother at the same game speed, but something "
-                           "may still move too fast or too slow. If your PC cannot hold 60, the game slows down.";
+        std::string help = "EXPERIMENTAL. The game was made for 30 FPS, so things will break at 60. If your PC cannot hold 60, "
+                           "the game slows down. When you report a bug, say that you use 60 FPS.";
         if (s.game_fps != s.startup_game_fps) help += " Restart the game to see this change.";
         return {"Frame rate", s.game_fps == 60 ? "60 FPS (experimental)" : "30 FPS (game's)", help};
     }
@@ -1346,27 +1356,30 @@ void ExitPromptBox() {
 
     const float row_h = 50.0f * px, pad = 50.0f * px, question_size = 36.0f * px, text_size = 34.0f * px;
     const bool restart = !exit_restart.empty();
-    const float note_size = 28.0f * px, notes_h = restart ? 22.0f * px + note_size * 2.6f : 0.0f;
-    const char* const lost = "Anything you haven't saved in the game will be lost.";
-    const float widest = restart ? std::max(TextWidth(text_font, note_size, exit_restart.c_str()),
-                                            TextWidth(text_font, note_size, lost)) + pad * 2.0f : 0.0f;
+    std::vector<const char*> notes;
+    if (restart) notes = {exit_restart.c_str(), "Anything you haven't saved in the game will be lost."};
+    if (exit_sixty) {
+        notes = {"This is experimental. The game was made for 30 FPS,", "so things will break. It is inevitable.", "",
+                 "If you report a bug, please say that you are using 60 FPS,", "and include a photo or video of the issue."};
+    }
+    const float note_size = 28.0f * px, notes_h = notes.empty() ? 0.0f : 22.0f * px + note_size * 1.3f * float(notes.size());
+    float widest = 0.0f;
+    for (const char* text : notes) widest = std::max(widest, TextWidth(text_font, note_size, text) + pad * 2.0f);
     const float panel_w = std::min(size.x - 80.0f * px, std::max(820.0f * px, widest));
     const float panel_h = pad * 2.0f + question_size + notes_h + 60.0f * px + row_h * 2.0f;
     const float x0 = o.x + (size.x - panel_w) * 0.5f, x1 = x0 + panel_w;
     const float top = o.y + (size.y - panel_h) * 0.45f;
     GoldPanel(dl, ImVec2(x0, top), ImVec2(x1, top + panel_h), px);
 
-    const char* question = restart ? "Restart the game to apply your changes?" : "Exit Deception?";
+    const char* question = exit_sixty ? "Turn on 60 FPS?" : restart ? "Restart the game to apply your changes?" : "Exit Deception?";
     PageText(dl, text_font, question_size,
              ImVec2(o.x + (size.x - TextWidth(text_font, question_size, question)) * 0.5f, top + pad), question);
 
-    if (restart) {
-        float line = top + pad + question_size + 22.0f * px;
-        for (const char* text : {exit_restart.c_str(), lost}) {
-            PageText(dl, text_font, note_size,
-                     ImVec2(o.x + (size.x - TextWidth(text_font, note_size, text)) * 0.5f, line), text, PageInk::TextDim);
-            line += note_size * 1.3f;
-        }
+    float line = top + pad + question_size + 22.0f * px;
+    for (const char* text : notes) {
+        PageText(dl, text_font, note_size, ImVec2(o.x + (size.x - TextWidth(text_font, note_size, text)) * 0.5f, line), text,
+                 exit_sixty ? PageInk::Help : PageInk::TextDim);
+        line += note_size * 1.3f;
     }
 
     // YES above NO, as the game asks; exit_focus 1 is Yes.
@@ -1440,6 +1453,13 @@ bool HandleExitEvent(const SDL_Event& event) {
     }
     if (answer >= 0) {
         exit_open = false;
+        if (std::exchange(exit_sixty, false)) {
+            if (answer == 1) {
+                DeceptionSettings::Get().game_fps = 60;
+                display_dirty = true;
+            }
+            return true;
+        }
         const bool restart = !exit_restart.empty();
         std::printf("%s Overlay: %s %s%s%s\n", DeceptionLog::Time().c_str(), restart ? "restart" : "exit",
                     answer ? "confirmed" : "declined", restart ? " for " : "", exit_restart.c_str());
@@ -2055,7 +2075,7 @@ void DrawWindows() {
         ManualBox();
     } else if (trophies_open && !choice_active) {
         TrophyListBox();
-    } else if (display_open && !choice_active) {
+    } else if (display_open && !(exit_open && exit_sixty) && !choice_active) {
         DisplaySettingsBox();
     } else if (exit_open && !choice_active) {
         ExitPromptBox();
@@ -2125,7 +2145,7 @@ bool HandleEvent(const SDL_Event& event) {
     if (trophies_open) {
         return HandleTrophyEvent(event);
     }
-    if (display_open) {
+    if (display_open && !(exit_open && exit_sixty)) { // the 60 FPS warning comes over the page
         return HandleDisplayEvent(event);
     }
     if (exit_open) {

@@ -8,6 +8,8 @@
 
 #include "gold_ui.h"
 
+#include <algorithm>
+#include <cstdlib>
 #include <mutex>
 #include <optional>
 #include <thread>
@@ -29,9 +31,10 @@ struct State {
     fs::path root;
     std::string path[RowCount];
     setup::Check check[RowCount];
-    bool skip_intro = true, ready = false, busy = false, play = false, quit = false;
+    bool skip_intro = true, shortcut = true, ready = false, busy = false, play = false, quit = false;
     std::string status;
     bool status_bad = false;
+    bool by_itself = false; // a newer release over a known setup: install, then start the game
     float progress = -1; // 0 to 1 while installing
     int typed = -1;      // the row being typed in: checked once the typing rests
     Uint64 typed_at = 0;
@@ -120,15 +123,18 @@ void Installed(const fs::path& exe) {
     }
     Validate();
     Say("Done. Press Play Game to start.");
-    st.question = State::Question{"Done!\n\nAdd the game to your application menu?", false, [exe](bool yes) {
-        if (!yes) return;
+    if (st.shortcut) {
         try {
-            setup::create_shortcut(exe, setup::applications_folder() / setup::kShortcutName);
+            setup::create_shortcut(exe, setup::shortcut_path());
             Say("Done, with a menu entry. Press Play Game to start.");
         } catch (const setup::Error& e) {
             Say(setup::narrow(e.message), true);
         }
-    }};
+    }
+    if (std::exchange(st.by_itself, false) && st.ready) {
+        setenv(setup::kStartedBySetup, "1", 1);
+        st.play = st.quit = true;
+    }
 }
 
 void Start(setup::Options opt) {
@@ -138,7 +144,7 @@ void Start(setup::Options opt) {
     opt.progress = [](double done, const std::wstring& what) {
         Post([done, text = setup::narrow(what)] {
             st.progress = float(done);
-            Say(text + "...");
+            Say(text + (st.by_itself ? "... The game starts when this is done." : "..."));
         });
     };
     if (st.worker.joinable()) st.worker.join();
@@ -152,7 +158,7 @@ void Start(setup::Options opt) {
             Post([exe] { Installed(exe); });
         } catch (const setup::Error& e) {
             Post([text = setup::narrow(e.message)] {
-                st.busy = false;
+                st.busy = st.by_itself = false;
                 st.progress = -1;
                 Validate();
                 Say("Install failed. Check the choices above and press Install again.", true);
@@ -290,7 +296,8 @@ bool Page(SDL_Window* window) {
         if (Button("##folder", "Folder...", P(508, y + 31), {S(74), S(30)}, false, true, !st.busy)) Pick(window, i, false);
         ImGui::PopID();
     }
-    Check("##intro", "Skip the intro logos and go straight to the title screen", st.skip_intro, P(kLeft + 4, 400), !st.busy);
+    Check("##intro", "Skip the intro logos", st.skip_intro, P(kField, 400), !st.busy);
+    Check("##shortcut", "Add an app menu entry", st.shortcut, P(kWidth * 0.5f + 14, 400), !st.busy);
     ImGui::EndDisabled();
 
     // What is going on, with a gold bar while it installs.
@@ -341,10 +348,13 @@ bool run_window(const fs::path& root, int& code) {
     }
     st.path[Save] = (paths ? paths->save : setup::default_save()).string();
     st.skip_intro = setup::skip_intro(root, st.path[Save]);
+    st.shortcut = setup::shortcut_wanted(!paths);
     Validate();
     Say(st.ready ? "The game is set up. Press Play Game, or change the folders and press Install."
         : paths  ? "This version isn't set up yet. Press Install."
                  : "Choose the game's PKG or dump folder, then press Install. An update and DLC next to it are found for you.");
+    st.by_itself = paths && !st.ready && std::all_of(std::begin(st.check), std::end(st.check), [](const setup::Check& c) { return c.ok; });
+    if (st.by_itself) Install();
     // DECEPTION_SETUP_SCREENSHOT=<file.bmp>: the window after a few frames, then quit (checks).
     code = Run("Deception setup", kWidth, kHeight, SDL_getenv("DECEPTION_SETUP_SCREENSHOT"),
                [](const SDL_Event& e) {

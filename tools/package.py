@@ -12,7 +12,7 @@ prepare/ without Python: the setup runs the system's python3. --zip writes <rele
 
 The folder is what a player unpacks: they need neither this repo nor MSYS2. They run
 deception-setup.exe, which prepares the game image from their own dump (prepare/run.py), and then
-start deception.exe or the desktop shortcut it offers.
+start deception.exe or the desktop shortcut it adds.
 
     deception.exe, deception-setup.exe (debug info stripped)
     libs/           the DLLs the game needs (from MSYS2 CLANG64) and libs.manifest, which names them:
@@ -80,14 +80,15 @@ No game files are included.
 
 1. Run deception-setup.exe. Pick the game (PKG... or Folder...), its update and DLC if you
    have them, and where your saves go, then press Install.
-   It prepares the game (a few seconds; longer from a PKG) and offers a desktop shortcut.
+   It prepares the game (a few seconds; longer from a PKG) and adds a desktop
+   shortcut when its box is ticked.
 2. Press Play Game, or later start deception.exe or the shortcut. Add to Steam puts the game
    in your Steam library.
 
 deception-saves.exe converts your PS4, PS3 or PS Vita save (decrypted) to this port, or back.
 
 Run deception-setup.exe again to change the game or save folder. After unpacking a newer release
-over this folder, run it once more: it keeps your folders and settings.
+over this folder, just start the game: it sets itself up with your folders and settings first.
 
 In the game: Esc, or Select (Share/View) or Start held for 1.5 seconds, opens the settings
 (display, picture, audio, controls, trophies, save backups), as does SETTINGS on the title menu.

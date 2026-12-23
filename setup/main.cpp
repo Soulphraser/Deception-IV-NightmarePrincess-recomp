@@ -3,9 +3,9 @@
 // Deception dump, so the game starts from deception.exe or a desktop shortcut.
 //
 // With no arguments it opens a window: the game (its package or a dump folder), its update, the DLC, the save
-// folder, whether to skip the intro logos (settings.ini skip_intro), Install and Exit; after an
-// install it offers a desktop shortcut. Run it again to change a folder, or after unpacking a newer
-// release over the folder.
+// folder, whether to skip the intro logos (settings.ini skip_intro) and to add a desktop shortcut,
+// Install and Exit. Run it again to change a folder. After a newer release was unpacked over the folder it
+// installs by itself with the choices made before, and starts the game.
 // With arguments it installs from the command line:
 //
 //     deception-setup.exe --game <package or dump> [--update <folder>|--no-update] [--save <folder>] [--copy-saves]
@@ -26,6 +26,7 @@
 #include <memory>
 #include <string>
 #include <thread>
+#include <utility>
 #include <vector>
 
 namespace fs = std::filesystem;
@@ -183,6 +184,7 @@ enum : int {
     kUpdatePackage,
     kPlay,
     kSkipIntro,
+    kShortcut,
     kSteam,
 };
 // The fonts in setup.rc (RCDATA), the same as the game's Display Settings page.
@@ -217,14 +219,15 @@ struct Folder {
 };
 
 struct Ui {
-    HWND wnd = nullptr, play = nullptr, install = nullptr, steam = nullptr, exit = nullptr, skip_intro = nullptr;
+    HWND wnd = nullptr, play = nullptr, install = nullptr, steam = nullptr, exit = nullptr, skip_intro = nullptr, shortcut = nullptr;
     Folder game{L"GAME (PKG OR FOLDER)", 90, true}, update{L"UPDATE (OPTIONAL)", 166, true}, dlc{L"DLC (OPTIONAL)", 242},
         save{L"SAVE FOLDER", 318};
     std::vector<HWND> inputs; // disabled while installing (Play Game too, and until the folder is set up)
     HFONT font = nullptr, bold = nullptr, title = nullptr;
     HBRUSH field = nullptr;
     UINT dpi = 96;
-    bool busy = false, skip = true;
+    bool busy = false, skip = true, add_shortcut = true;
+    bool by_itself = false; // a newer release over a known setup: install, then start the game
     std::wstring status;
     bool status_bad = false;
     int progress = -1; // per mille while installing
@@ -396,17 +399,18 @@ void paint(HDC dc) {
 
 // Owner-drawn buttons, as the game's answers: the action that is ready on the amber band between two
 // ornaments, the others in a dark gold outline, and dim text when disabled. Browse is a small
-// outlined box; the intro option a gold check box.
+// outlined box; the intro and shortcut options gold check boxes.
 void draw_button(const DRAWITEMSTRUCT& d) {
     HDC dc = d.hDC;
     RECT r = d.rcItem;
     const bool browse = d.CtlID == kGameBrowse || d.CtlID == kUpdateBrowse || d.CtlID == kDlcBrowse || d.CtlID == kSaveBrowse ||
                         d.CtlID == kGamePackage || d.CtlID == kUpdatePackage;
-    fill(dc, r, d.hwndItem == ui.skip_intro || browse ? color::Panel : color::Back);
+    const bool box_option = d.hwndItem == ui.skip_intro || d.hwndItem == ui.shortcut;
+    fill(dc, r, box_option || browse ? color::Panel : color::Back);
     bool disabled = d.itemState & ODS_DISABLED, pressed = d.itemState & ODS_SELECTED, focus = d.itemState & ODS_FOCUS;
     wchar_t label[128] = {};
     GetWindowTextW(d.hwndItem, label, 128);
-    if (d.hwndItem == ui.skip_intro) {
+    if (box_option) {
         RECT box = {r.left + px(2), r.top + (r.bottom - r.top - px(18)) / 2, r.left + px(20), 0};
         box.bottom = box.top + px(18);
         fill(dc, box, color::Field);
@@ -414,7 +418,7 @@ void draw_button(const DRAWITEMSTRUCT& d) {
             Canvas c(dc);
             c.rect(float(box.left), float(box.top), float(box.right - 1), float(box.bottom - 1),
                    focus ? color::GoldHi : color::GoldDim, focus ? pxf(1.8f) : pxf(1.0f));
-            if (ui.skip) {
+            if (d.hwndItem == ui.skip_intro ? ui.skip : ui.add_shortcut) {
                 Gdiplus::Pen pen(gp(color::GoldHi), pxf(2.0f));
                 Gdiplus::PointF check[3] = {{float(box.left) + pxf(4), float(box.top) + pxf(9)},
                                             {float(box.left) + pxf(8), float(box.top) + pxf(13)},
@@ -559,6 +563,19 @@ void drop(const std::wstring& path) {
     }
 }
 
+// The desktop shortcut, when its box is ticked; false with a message when that failed.
+bool add_shortcut(const std::wstring& exe) {
+    if (!ui.add_shortcut)
+        return false;
+    try {
+        setup::create_shortcut(exe, setup::shortcut_path());
+        return true;
+    } catch (const setup::Error& e) {
+        MessageBoxW(ui.wnd, e.message.c_str(), kTitle, MB_OK | MB_ICONERROR);
+        return false;
+    }
+}
+
 void start_install() {
     if (ui.busy || !IsWindowEnabled(ui.install))
         return;
@@ -645,20 +662,17 @@ void finish_install(bool ok, const std::wstring& value) {
         }
     }
     set_busy(false);
+    const bool start_game = std::exchange(ui.by_itself, false);
     if (!ok) {
         set_status(L"Install failed. Check the folders and press Install again.", true);
         MessageBoxW(ui.wnd, value.c_str(), kTitle, MB_OK | MB_ICONERROR);
         return;
     }
-    set_status(L"Done. Press Play Game to start.");
-    if (MessageBoxW(ui.wnd, L"Done!\n\nAdd a shortcut to the game on your desktop?", kTitle,
-                    MB_YESNO | MB_ICONQUESTION) == IDYES) {
-        try {
-            setup::create_shortcut(value, setup::desktop_folder() / setup::kShortcutName);
-            set_status(L"Done, with a desktop shortcut. Press Play Game to start.");
-        } catch (const setup::Error& e) {
-            MessageBoxW(ui.wnd, e.message.c_str(), kTitle, MB_OK | MB_ICONERROR);
-        }
+    set_status(add_shortcut(value) ? L"Done, with a desktop shortcut. Press Play Game to start." : L"Done. Press Play Game to start.");
+    if (start_game && setup::ready(ui.root)) {
+        SetEnvironmentVariableA(setup::kStartedBySetup, "1");
+        play();
+        return;
     }
     SetFocus(ui.play); // Enter now starts the game
 }
@@ -687,13 +701,15 @@ void add_folder(Folder& f, int edit_id, int browse_id, int package_id = 0) {
 }
 
 void create_controls() {
-    // Tab order: the four folders top to bottom, the intro box, then the buttons.
+    // Tab order: the four folders top to bottom, the two boxes, then the buttons.
     add_folder(ui.game, kGameEdit, kGameBrowse, kGamePackage);
     add_folder(ui.update, kUpdateEdit, kUpdateBrowse, kUpdatePackage);
     add_folder(ui.dlc, kDlcEdit, kDlcBrowse);
     add_folder(ui.save, kSaveEdit, kSaveBrowse);
-    ui.skip_intro = add(WC_BUTTONW, L"Skip the intro logos and go straight to the title screen",
-                        WS_TABSTOP | BS_OWNERDRAW, rect(kRowLeft + 4, 398, kRowRight - kRowLeft - 8, 30), kSkipIntro);
+    ui.skip_intro = add(WC_BUTTONW, L"Skip the intro logos", WS_TABSTOP | BS_OWNERDRAW,
+                        rect(kFieldLeft, 398, 240, 30), kSkipIntro);
+    ui.shortcut = add(WC_BUTTONW, L"Add a desktop shortcut", WS_TABSTOP | BS_OWNERDRAW,
+                      rect(kWidth / 2 + 14, 398, 240, 30), kShortcut);
     // Play Game, Install, Add to Steam and Exit, centred under the rule.
     constexpr int kButtonWidth = 136, kButtonGap = 10, kButtonsLeft = (kWidth - 4 * kButtonWidth - 3 * kButtonGap) / 2;
     ui.play = add(WC_BUTTONW, L"Play Game", WS_TABSTOP | BS_OWNERDRAW,
@@ -705,7 +721,7 @@ void create_controls() {
     ui.exit = add(WC_BUTTONW, L"Exit", WS_TABSTOP | BS_OWNERDRAW,
                   rect(kButtonsLeft + 3 * (kButtonWidth + kButtonGap), kButtonsTop, kButtonWidth, 36), IDCANCEL);
     ui.inputs = {ui.game.edit, ui.game.pick, ui.game.browse, ui.update.edit, ui.update.pick, ui.update.browse, ui.dlc.edit, ui.dlc.browse, ui.save.edit, ui.save.browse,
-                 ui.skip_intro, ui.exit};
+                 ui.skip_intro, ui.shortcut, ui.exit};
 
     // Start from what the last install chose (paths.ini here, else the per-user copy), else an empty
     // game and DLC folder and save\ here.
@@ -723,10 +739,12 @@ void create_controls() {
     SetWindowTextW(ui.save.edit, save.c_str());
     // What settings.ini says now; Install writes the box's state, so unticking it brings the logos back.
     ui.skip = setup::skip_intro(ui.root, save);
+    ui.add_shortcut = setup::shortcut_wanted(!paths);
     set_status(setup::ready(ui.root) ? L"The game is set up. Press Play Game, or change the folders and press Install."
                : paths              ? L"This version isn't set up yet. Press Install."
                                     : L"Choose the game's PKG or dump folder, then press Install. An update and DLC next to it are found for you.");
     set_busy(false);
+    ui.by_itself = paths && !setup::ready(ui.root) && IsWindowEnabled(ui.install);
 }
 
 LRESULT CALLBACK wnd_proc(HWND wnd, UINT msg, WPARAM wp, LPARAM lp) {
@@ -755,6 +773,10 @@ LRESULT CALLBACK wnd_proc(HWND wnd, UINT msg, WPARAM wp, LPARAM lp) {
         case kSkipIntro:
             ui.skip = !ui.skip;
             InvalidateRect(ui.skip_intro, nullptr, FALSE);
+            return 0;
+        case kShortcut:
+            ui.add_shortcut = !ui.add_shortcut;
+            InvalidateRect(ui.shortcut, nullptr, FALSE);
             return 0;
         case kGameBrowse:
             browse(ui.game.edit, L"Select the game folder (the one with eboot.bin, or with the PKG)");
@@ -813,7 +835,7 @@ LRESULT CALLBACK wnd_proc(HWND wnd, UINT msg, WPARAM wp, LPARAM lp) {
     case kMsgStep: {
         std::unique_ptr<std::wstring> what(reinterpret_cast<std::wstring*>(lp));
         ui.progress = static_cast<int>(wp);
-        set_status(*what + L"...");
+        set_status(*what + (ui.by_itself ? L"... The game starts when this is done." : L"..."));
         return 0;
     }
     case WM_DROPFILES: {
@@ -910,6 +932,8 @@ int run_window(HINSTANCE inst) {
     DragAcceptFiles(ui.wnd, TRUE);
     ShowWindow(ui.wnd, SW_SHOW);
     SetFocus(ui.game.edit);
+    if (ui.by_itself)
+        start_install();
 
     MSG msg;
     while (GetMessageW(&msg, nullptr, 0, 0) > 0) {

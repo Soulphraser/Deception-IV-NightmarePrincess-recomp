@@ -1043,4 +1043,22 @@ fs::path applications_folder() {
 }
 #endif
 
+fs::path shortcut_path() {
+#ifdef _WIN32
+    return desktop_folder() / kShortcutName;
+#else
+    return applications_folder() / kShortcutName;
+#endif
+}
+
+bool shortcut_wanted(bool first_install) {
+    if (first_install) return true;
+    try {
+        std::error_code ec;
+        return fs::exists(shortcut_path(), ec);
+    } catch (const Error&) {
+        return false;
+    }
+}
+
 } // namespace setup
