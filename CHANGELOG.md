@@ -5,6 +5,11 @@ Each release's section becomes the text of its GitHub release (`tools/release_no
 tagging: a tag without one does not publish. Keep each entry on one line: GitHub shows a line break
 in release text as a break.
 
+## v0.6.1
+
+- **Test build (pre-release).**
+- **Smoother menu lists:** lists such as START, SELECT PLAYER, ... in the quest menu no longer appear cut off at two thirds of their width before they jump to full size, and the blue bar slides out without a pause. The game does this itself, at 30 FPS too.
+
 ## v0.6.0
 
 - **Test build (pre-release).**

@@ -68,6 +68,7 @@ are 0x40000000 higher. "60" says what the 60 FPS mode does with it (`src/runtime
 | 0x36dc60, 0x36d2b0 | updates all screens; one screen (its table's +0x10, always given 1/30 s) | every 2nd |
 | 0x191e60 | the marks on characters | every frame |
 | 0x223c50, 0x224160 | advances a Flash movie; has it finished? | whole frames |
+| 0x15a1b0 | a list of choices: +0x34 state (1 wiped in, 2 stands, 3 wiped out), +0x78 the lines (0x550 each, first their movie), +0x2af8 how many, +0x2afc the chosen one. 0x15ac50, 0x15b0b0, 0x15af70 give a line its movie IN, LOOP, OUT | with the screens |
 | 0x16c6f0 | the combo display: a line stays 60 frames, the total 90 | with the screens |
 | 0x225110 | text, with the scrolling of a long one | with the screens |
 

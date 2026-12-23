@@ -269,6 +269,40 @@ static ABI void ui_advance(struct ui_movie *m, float seconds) {
     m->after=frame_of(m->movie);
 }
 
+/* 0x15a1b0, a list of choices such as START, SELECT PLAYER, ... of a quest: up to 8 lines, each with a movie that
+ * wipes it in (state 1) and one for when it stands (2). The game waits for the first line alone and then gives
+ * all their standing movie. The chosen line's bar takes four frames and the others are done after one, so these
+ * stood cut at two thirds of their width until the bar was done, and one frame more; with the choice on another
+ * line the bar was cut short instead. Here each line goes on in the frame its own movie ends. */
+static ABI void (*list_original)(void *, float);
+static ABI void list_step(unsigned char *list, float seconds) {
+    enum { STATE=0x34, LINES=0x78, LINE=0x550, COUNT=0x2af8, CHOSEN=0x2afc, STAND=0x15b0b0, ADVANCE=0x223c50, LONGEST=30 };
+    static struct { const void *list; unsigned done; int frames; } wipes[4], *w;
+    static unsigned next;
+    int32_t state;
+    uint32_t count, chosen;
+    memcpy(&state,list+STATE,4); memcpy(&count,list+COUNT,4); memcpy(&chosen,list+CHOSEN,4);
+    w=NULL;
+    for (int i=0;i<4;++i) if (wipes[i].list==list) w=&wipes[i];
+    if (state!=1 || count>8) { if (w) w->list=NULL; list_original(list,seconds); return; }
+    if (!w) { w=&wipes[next++%4]; w->list=list; w->done=0; w->frames=0; }
+    const int32_t standing=2;
+    memcpy(list+STATE,&standing,4); /* the original then only advances the lines */
+    list_original(list,seconds);
+    const int late=++w->frames>=LONGEST; /* never kept from the player */
+    for (uint32_t i=0;i<count;++i) {
+        unsigned char *const line=list+LINES+LINE*i;
+        struct ui_movie *movie;
+        memcpy(&movie,line,8);
+        if (w->done>>i&1 || (movie && movie->movie && movie->before!=movie->after && !late)) continue;
+        w->done|=1u<<i;
+        ((ABI void (*)(void *, int))(uintptr_t)(game_image+STAND))(line,i==chosen);
+        if (movie) ((ABI void (*)(void *, float))(uintptr_t)(game_image+ADVANCE))(movie,seconds);
+    }
+    if (w->done==(1u<<count)-1) w->list=NULL;
+    else memcpy(list+STATE,&state,4);
+}
+
 /* Characters' actions, traps, the stages' doors and machines, and the story scenes are scripts that run on
  * until their next frame, and count time in frames. */
 static ABI int (*script_original)(void *, float);
@@ -519,6 +553,7 @@ static int pace_hooks(unsigned char *image) {
         {0x305e0,8,{0x55,0x48,0x89,0xe5,0x41,0x57,0x41,0x56}},
         {0xd1a80,8,{0x55,0x48,0x89,0xe5,0x41,0x57,0x41,0x56}},
         {0x223c50,15,{0x55,0x48,0x89,0xe5,0x53,0x50,0x48,0x89,0xfb,0x48,0x8b,0x3b,0x48,0x85,0xff}},
+        {0x15a1b0,8,{0x55,0x48,0x89,0xe5,0x41,0x57,0x41,0x56}},
     };
     for (size_t i=0;i<sizeof(known)/sizeof(*known);++i) if (memcmp(image+known[i].at,known[i].code,known[i].size)) return 0;
     unsigned char *stubs=runtime_image_map(4096,PROT_READ|PROT_WRITE|PROT_EXEC);
@@ -536,6 +571,7 @@ static int pace_hooks(unsigned char *image) {
     HOOK(8,screens_original,screens_step);
     HOOK(9,effects_original,effects_step);
     HOOK(10,caption_original,caption_step);
+    HOOK(12,list_original,list_step);
 #undef HOOK
     hook(&stubs,image+known[11].at,known[11].size,(uintptr_t)ui_advance);
     return 1;
