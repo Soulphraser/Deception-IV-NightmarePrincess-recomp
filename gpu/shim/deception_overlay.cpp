@@ -13,6 +13,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <filesystem>
 #include <mutex>
 #include <string>
 #include <string_view>
@@ -51,6 +52,7 @@ DECEPTION_EMBED(deception_font_ttf, DECEPTION_FONT_PATH)
 DECEPTION_EMBED(deception_title_font_ttf, DECEPTION_TITLE_FONT_PATH)
 DECEPTION_EMBED(deception_text_font_ttf, DECEPTION_TEXT_FONT_PATH)
 extern "C" int runtime_recorder_save(void); // src/runtime_recorder.c
+extern "C" const char* runtime_file_user_dir(void);
 extern "C" const unsigned char deception_font_ttf[], deception_font_ttf_end[];
 extern "C" const unsigned char deception_title_font_ttf[], deception_title_font_ttf_end[];
 extern "C" const unsigned char deception_text_font_ttf[], deception_text_font_ttf_end[];
@@ -560,6 +562,20 @@ void CloseDisplaySettings() {
     }
 }
 
+// Where the log and the recordings are, for a page: the whole path, or the end of a long one.
+std::string LogFolder() {
+    const char* user = runtime_file_user_dir(); // where src/runtime_recorder.c writes them
+    std::error_code error;
+    const std::filesystem::path folder = std::filesystem::absolute(user && user[0] ? user : ".", error) / "log";
+    std::string text = folder.lexically_normal().make_preferred().string();
+    constexpr size_t most = 60;
+    if (text.size() > most) {
+        const size_t cut = text.find_first_of("/\\", text.size() - most);
+        text = "..." + text.substr(cut == std::string::npos ? text.size() - most : cut);
+    }
+    return text;
+}
+
 struct DisplayRowText {
     const char* label;
     std::string value;
@@ -702,12 +718,12 @@ DisplayRowText DisplayRowAt(int row) {
         }
     case RowRecorder:
         return {"Problem recorder", s.recorder ? "On" : "Off",
-                "For better bug reports. Keeps the last 30 seconds of what the game does in memory. When something looks "
-                "wrong, press F9 to save them."};
+                "For better bug reports. When something looks wrong, press F9 to save the last 30 seconds of the game to " +
+                    LogFolder()};
     case RowRecorderSave: {
         DisplayRowText text{"Save the last 30 seconds", "F9",
-                            s.recorder ? "Saves them with a screenshot to the log folder beside your saves. Attach that file to your bug report."
-                                       : "Turn on the problem recorder first.",
+                            s.recorder ? "Saves a recording and a screenshot. Attach the recording to your bug report. It goes to " + LogFolder()
+                                       : std::string("Turn on the problem recorder first."),
                             false};
         text.enabled = s.recorder;
         return text;

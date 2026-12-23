@@ -22,6 +22,7 @@ uint64_t runtime_process_time_counter() { return runtime_process_time_us() * 100
 uint64_t runtime_read_tsc() { return runtime_process_time_counter(); }
 int32_t* runtime_errno() { std::abort(); }
 int runtime_recorder_save(void) { return 0; }
+const char* runtime_file_user_dir(void) { return "."; }
 int runtime_memory_write_backing(uintptr_t, const void*, uint64_t) { std::abort(); }
 void runtime_memory_read_backing(uintptr_t, void*, uint64_t) { std::abort(); }
 uint64_t runtime_wait_begin() { return 0; }
