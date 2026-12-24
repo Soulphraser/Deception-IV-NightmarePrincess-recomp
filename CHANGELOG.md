@@ -7,7 +7,6 @@ in release text as a break.
 
 ## v0.6.1
 
-- **Test build (pre-release).**
 - **Smoother edges with SMAA and FXAA:** long, nearly upright edges such as railings no longer show steps and small barbs. The game has a simple filter of its own that got in the way; it now stays off while SMAA or FXAA is on. SMAA also runs at its best quality.
 - **Shadows of enemies you don't see:** the shadow of an enemy behind or beside the camera no longer disappears, or loses its head, while it should still fall on the floor in front of you. The game leaves these shadows out itself; now they stay.
 
