@@ -4,7 +4,7 @@
 
 <a href="https://recomplauncher.com/game/deception-iv-nightmareprincess-recomp"><picture><source media="(prefers-color-scheme: dark)" srcset="https://recomplauncher.com/assets/press/launcher/badge-light.svg"><img alt="Get it on RecompLauncher" src="https://recomplauncher.com/assets/press/launcher/badge-dark.svg" height="48"></picture></a>
 
-[![Get on Quiver Launcher](https://img.shields.io/badge/Get_on-Quiver-blue)](https://quiverlauncher.com/apps/deception-iv-the-nightmare-princess-deception-iv-the-nightmare-princess-recompil-2)
+<a href="https://quiverlauncher.com/apps/deception-iv-the-nightmare-princess-deception-iv-the-nightmare-princess-recompil-2"><img src="https://quiverlauncher.com/badges/available-on-quiver.png" alt="Available on Quiver Launcher" height="56" /></a>
 
 An unofficial port of the PS4 version of <b>Deception IV: The Nightmare Princess</b> to Windows and Linux, the latest game in KOEI TECMO's unique and undeerrated trap-laying action game series.
 
